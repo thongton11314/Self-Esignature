@@ -1,0 +1,102 @@
+# Enforces the reference metadata described in CLAUDE.md, so every issue and PR
+# can be traced to its milestone, area and design without asking anyone.
+#   PRs:    the rules in scripts/check-pr-metadata.sh (title, linked issue, type
+#           label, risk section, docs for governed paths, no conflict markers).
+#           Fails the "Metadata" check.
+#   Issues: a type label, a milestone, and an area label (epics skip the area;
+#           needs-owner decisions skip all three). Missing items get the
+#           needs-triage label and a comment.
+name: PR and issue metadata
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+  issues:
+    types: [opened, reopened, labeled, unlabeled, milestoned, demilestoned]
+
+permissions:
+  contents: read
+
+jobs:
+  pr:
+    name: Metadata
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The rules live in scripts/check-pr-metadata.sh, taken from the base
+      # commit so a PR can't loosen its own check. Run the same script locally
+      # before pushing (CLAUDE.md, "Opening a PR").
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/check-pr-metadata.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check PR metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # --wait 60: the create-PR API can't set labels, so the type label lands
+        # a few seconds after "opened". Waiting for it stops false failures.
+        run: |
+          set -euo pipefail
+          if [[ ! -f scripts/check-pr-metadata.sh ]]; then
+            # Only the PR that adds the script: the base doesn't have it yet.
+            mkdir -p scripts
+            gh api "repos/$REPO/contents/scripts/check-pr-metadata.sh?ref=$HEAD_SHA" \
+              -H 'Accept: application/vnd.github.raw' > scripts/check-pr-metadata.sh
+          fi
+          bash scripts/check-pr-metadata.sh --pr "$PR" --wait 60
+
+  issue:
+    name: Issue triage
+    # Label events only matter for the labels the triage reads; others don't
+    # start a runner. Bursts per issue collapse to the latest event.
+    if: >-
+      github.event_name == 'issues' && github.event.issue.state == 'open' &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+       startsWith(github.event.label.name, 'type: ') || startsWith(github.event.label.name, 'area: ') ||
+       contains(fromJSON('["epic","needs-owner","needs-triage"]'), github.event.label.name))
+    concurrency:
+      group: issue-triage-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    steps:
+      - name: Check issue metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          n=$(jq -r '.issue.number' "$GITHUB_EVENT_PATH")
+          labels=$(jq -r '.issue.labels[].name' "$GITHUB_EVENT_PATH")
+          milestone=$(jq -r '.issue.milestone.title // ""' "$GITHUB_EVENT_PATH")
+          missing=()
+          # Owner decisions only need to be clear to the owner; skip the checks.
+          if ! grep -Eq '^needs-owner$' <<<"$labels"; then
+            grep -Eq '^type: ' <<<"$labels" || missing+=("a 'type: ...' label")
+            [[ -n "$milestone" ]] || missing+=("a milestone")
+            if ! grep -Eq '^epic$' <<<"$labels"; then
+              grep -Eq '^area: ' <<<"$labels" || missing+=("an 'area: ...' label")
+            fi
+          fi
+          has_triage=$(grep -cx 'needs-triage' <<<"$labels" || true)
+          if (( ${#missing[@]} )); then
+            if [[ "$has_triage" == "0" ]]; then
+              gh api "repos/$REPO/issues/$n/labels" -f "labels[]=needs-triage" >/dev/null
+              list=$(printf -- '- %s\n' "${missing[@]}")
+              gh api "repos/$REPO/issues/$n/comments" -f body="This issue is missing reference metadata (see CLAUDE.md):
+          $list" >/dev/null
+            fi
+            echo "Missing: ${missing[*]}"
+          elif [[ "$has_triage" != "0" ]]; then
+            gh api -X DELETE "repos/$REPO/issues/$n/labels/needs-triage" >/dev/null
+            echo "Metadata complete; removed needs-triage."
+          fi

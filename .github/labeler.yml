@@ -1,0 +1,25 @@
+# Area labels for pull requests, from the files they change (workflows/labeler.yml).
+"area: frontend":
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/**
+          - public/**
+          - index.html
+          - vite.config.js
+"area: canister":
+  - changed-files:
+      - any-glob-to-any-file: backend/**
+"area: seal":
+  - changed-files:
+      - any-glob-to-any-file: seal/**
+"area: infra":
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**
+          - scripts/**
+          - icp.yaml
+          - package.json
+          - package-lock.json
+"type: docs":
+  - changed-files:
+      - all-globs-to-all-files: ["**/*.md", "docs/**"]
