@@ -57,7 +57,8 @@
         <div><b>3 · Own space</b>~USD 1 once. A canister only you control. No limits.</div>
       </div>
       <div class="box"><b>Sign and place fields <span class="tag js">JS today</span></b>PDF view (pdf.js), stamping (pdf-lib), draw/type/upload signature, sign text, screen or photo without a file.</div>
-      <div class="box"><b>Send for signature <span class="tag js">JS today</span> <span class="tag rust">→ Rust/WASM next</span></b>AES-256-GCM encrypt in the browser, one link per signer: <span class="key">#sign/&lt;canister&gt;/&lt;id&gt;/&lt;slot&gt;/&lt;secret&gt;/&lt;key&gt;</span>. The part after <span class="key">#</span> never reaches a server.</div>
+      <div class="box"><b>Send for signature <span class="tag js">JS today</span> <span class="tag rust">→ Rust/WASM next</span></b>AES-256-GCM encrypt in the browser, one link per signer: <span class="key">#sign/&lt;canister&gt;/&lt;id&gt;/&lt;slot&gt;/&lt;secret&gt;/&lt;key&gt;</span>. The part after <span class="key">#</span> never reaches a server. With an <b style="display:inline">access code</b> the key is replaced by <span class="key">~</span> and the canister releases a wrapped key only for the right code.</div>
+      <div class="box"><b>Certificate seal <span class="tag rust">Rust/WASM</span></b>The finished PDF gets a standard PDF signature (one-time key, self-issued certificate): Reader shows it unmodified, signer identity as unknown.</div>
       <div class="box"><b>Internet Identity <span class="tag js">JS shim, stays</span></b>Google, Apple, Microsoft or passkey. One private ID per app. Signs every call.</div>
       <div class="box"><b>Verify</b>Fingerprint the PDF locally (SHA-256), look it up by the canister named inside the PDF. Free query calls.</div>
     </div>
@@ -93,12 +94,12 @@
           </ul>
         </div>
       </div>
-      <div class="box" style="margin-top:10px"><b>Inside each request</b>Signers and order · link secret hashes (SHA-256) · binding to the first ID that uses a link · encrypted document versions · audit events (created, sent, opened, viewed, signed, declined, completed, revoked, link replaced, extended, document deleted) with IC time, ID and fingerprint.</div>
+      <div class="box" style="margin-top:10px"><b>Inside each request</b>Signers and order · link secret hashes (SHA-256) · binding to the first ID that uses a link · encrypted document versions · audit events (created, sent, opened, viewed, signed, declined, completed, revoked, link replaced, extended, document deleted, access codes, invites) with IC time, ID and fingerprint.</div>
       <div class="ext">
         <div><b>Cycles ledger</b>create space, top up, donate</div>
         <div><b>CyclePay</b>card payments, USD rate</div>
         <div><b>Cycles Minting</b>ICP/XDR rate</div>
-        <div><b>Email (optional)</b>reminder webhook you run</div>
+        <div><b>Email (optional)</b>Resend or your webhook, via one HTTPS outcall; keyless coded links only</div>
       </div>
     </div>
   </div>
@@ -111,7 +112,7 @@
         <li><span class="key">createRequest</span> + <span class="key">putChunk</span> + <span class="key">sendRequest</span>.</li>
         <li>Signer opens their link: <span class="key">recordOpen</span>, download and decrypt on their device.</li>
         <li>In their turn: sign in, stamp, re-encrypt, upload, <span class="key">signRequest</span>.</li>
-        <li>Last signer adds the certificate page with the whole trail.</li>
+        <li>Last signer adds the certificate page with the whole trail and seals the PDF.</li>
       </ol>
     </div>
     <div class="card">
@@ -121,7 +122,8 @@
         <li>A forwarded link is dead once its signer signs in; links can be locked to an ID.</li>
         <li>Links expire, can be replaced or revoked; per-link write budget (120/h).</li>
         <li>Every signature is also a public record: who, which file, when.</li>
-        <li>Risk: a link leaked before its signer opens it exposes the document.</li>
+        <li>Access code: a leaked link alone opens nothing; 5 wrong codes lock it.</li>
+        <li>Email service sees no key and no code; addresses are not stored.</li>
       </ul>
     </div>
     <div class="card">

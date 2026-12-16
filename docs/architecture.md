@@ -87,9 +87,11 @@ file disagree.
 4. **Share.** Each signer gets one link:
    `https://app/#sign/<canister>/<request>/<slot>/<secret>/<key>`. Everything
    after `#` stays in the browser; it is never sent to a server. The sender
-   copies the link, emails it from their own mail app, or uses the share sheet.
-   A reminder webhook can be plugged in (`VITE_REMINDER_WEBHOOK`) for real
-   email, because ICP can't send email by itself.
+   copies the link, emails it from their own mail app, uses the share sheet,
+   or has the canister email it (see "Email invites").
+   With an **access code** (on by default), the link ends in `~` instead of the
+   key, and the signer also needs a 6-digit code the sender gives them another
+   way, such as by phone or text (see "Access codes").
 5. **Open.** `recordOpen` logs "opened" (or "viewed" again, at most every 10
    minutes). The signer downloads the chunks with free queries and decrypts
    them on their device. They only see their own fields.
@@ -100,17 +102,71 @@ file disagree.
    finds it. If two signers in the same step sign at once, the slower one
    gets `staleVersion` and the app redoes it on the new version.
 7. **Finish.** The last signer adds a certificate page with every signer and
-   the whole audit trail. The request becomes "completed". The sender
+   the whole audit trail, and seals the file with a certificate signature
+   (see "Certificate seal"). The request becomes "completed". The sender
    downloads the signed PDF and can delete the encrypted copy.
 
 The sender can also remind, replace a link, extend the deadline, stop the
 request, and read the audit trail. Signers can decline.
 
+### Access codes
+
+A leaked link alone can't open a coded document.
+
+- The browser derives a key-encryption key from the link secret and the
+  code: `SHA-256("self-esign/code-kek/v1:" || secret || code)`, and stores
+  only the document key wrapped with it (AES-GCM), plus a verifier
+  `SHA-256("self-esign/code-verifier/v1:" || secret || code)`.
+- `unlockKey` hands back the wrapped key only for the right verifier. Five
+  wrong codes lock the link; the sender makes a new link with a new code.
+  Both wrong and right codes go into the audit trail.
+- A coded link binds to a signer only after a correct code, so someone who
+  guesses wrong can't lock out the real signer.
+- The canister never sees the code or the document key: it holds a hash and
+  a wrapped key it can't unwrap.
+
+### Certificate seal
+
+The finished PDF carries a standard PDF signature (`adbe.pkcs7.detached`),
+so Adobe Acrobat Reader and other readers can tell whether it changed after
+it was finished. pdf-lib adds an empty signature field; a Rust module
+(`seal/`, compiled to plain WebAssembly with no JavaScript glue) fills in
+the byte range, hashes the file, makes a one-time P-256 key and a
+self-issued certificate naming the request and the canister, and writes the
+CMS signature. The key is thrown away.
+
+What Reader shows: "the document has not been modified since this signature
+was applied", and the signer's identity as **unknown**, because the
+certificate isn't from a certificate authority on Adobe's trust list. A
+trusted name would need a paid certificate (AATL) held on a server, which
+this design avoids. Who signed, and when, is proven by the audit trail and
+the fingerprints on the Internet Computer; the seal adds a tamper check
+that every PDF reader understands.
+
+### Email invites
+
+The Internet Computer can't send email, so a space owner can set an outside
+email service (Resend's API, or their own webhook that takes
+`{to, subject, text, idempotencyKey}`) in "Email invites". `sendInvite`
+then makes one HTTPS outcall from a single node (non-replicated, with an
+idempotency key), so each person gets one email.
+
+- Only access-code links can be emailed. The canister refuses any text with
+  a signing link that carries a key. The email holds neither key nor code,
+  so the email service can't open the document.
+- The address isn't stored; the audit trail records "invite emailed".
+- Limits: 3 emails per link, and 20 a day per ID on the community canister.
+- The API key stays in the canister and no method returns it. Controllers
+  can still read canister memory, so use a send-only key.
+- Without an email service, the app opens the sender's own mail app.
+- On mainnet the service must be reachable over HTTPS; the local tests use
+  a stand-in service on the same machine.
+
 ### Audit trail
 
 Each request keeps its events in order: created, sent, opened, viewed,
 signed, declined, completed, revoked, link replaced, extended, document
-deleted. Each event has the Internet Computer's own time, the slot, the
+deleted, wrong access code, right access code, invite emailed. Each event has the Internet Computer's own time, the slot, the
 Internet Identity that acted, and the document fingerprint at that moment.
 Events can't be edited or deleted, not even by the owner of the canister
 through the app's interface. The sender and the signers can read it.
@@ -128,9 +184,11 @@ through the app's interface. The sender and the signers can read it.
 - **Abuse.** Links expire, can be replaced or revoked, and have a write budget.
   The community canister has daily limits per ID. `inspect_message` turns away
   malformed or unauthorized calls before they cost cycles.
-- **Main risk.** A link that leaks before its signer opens it exposes the
-  document to whoever has it. Links should only be sent to their signer, and
-  can be replaced at once.
+- **Leaked links.** With an access code, a leaked link alone opens nothing.
+  Without one, a link that leaks before its signer opens it exposes the
+  document to whoever has it; it can be replaced at once.
+- **After download.** The certificate seal lets any PDF reader show whether
+  the finished file was changed.
 
 ## Cost
 
@@ -144,12 +202,14 @@ through the app's interface. The sender and the signers can read it.
   | createRequest, recordOpen, sendRequest, replaceLink, revoke, decline | 3 to 5 million |
   | putChunk (1 MiB) | about 28 million |
   | signRequest (swaps the document version) | about 45 million |
+  | unlockKey (access code) | about 3 million |
+  | sendInvite (plus one HTTPS outcall from a single node) | about 4 million |
 
 - **No timers.** Expiry is checked when a link is used.
 - **Storage.** About USD 5 per GB a year. Senders delete finished documents.
 - **Testing and deploys.** Every change is tested on a free local replica
   (`npm run icp:test`, `icp:space-test`, `icp:requests-test`, and the browser
-  walk-through `scripts/e2e-requests.mjs`). Mainnet deploys happen rarely.
+  walk-through `scripts/e2e-requests.mjs`; `npm run test:seal` checks the seal with pyHanko and OpenSSL). Mainnet deploys happen rarely.
 
 ## Keeping the free service running
 
@@ -168,7 +228,8 @@ The community canister pays for free users. At about USD 0.0001 per signature,
 
 ## Rust
 
-The canister is Rust. The browser app moves to Rust next, compiled to
+The canister is Rust, and so is the PDF seal (`seal/`, WebAssembly in the
+browser). The rest of the browser app moves to Rust next, compiled to
 WebAssembly: crypto, link handling, the request client and PDF stamping. A few
 parts stay JavaScript because they are browser APIs or have no Rust
 equivalent that runs in a browser:
@@ -189,5 +250,8 @@ equivalent that runs in a browser:
 | `src/icp/requests.js` | Encryption, links and the request client |
 | `src/requests.js` | Prepare, send, sign and audit screens |
 | `src/account.js` | Levels, own space, funding, community support |
-| `src/reminders.js` | Pluggable reminders |
+| `backend/src/mail.rs` | Email invites through an outside email service |
+| `seal/src/lib.rs` | Certificate seal (CMS signature) for finished PDFs, built to WebAssembly |
+| `src/seal.js` | Adds the seal's placeholder with pdf-lib and runs the WebAssembly |
+| `src/reminders.js` | Invite and reminder text; mail app fallback |
 | `docs/icp.md`, `docs/spaces.md` | Internet Identity and own spaces in detail |
