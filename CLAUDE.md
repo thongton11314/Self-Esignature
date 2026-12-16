@@ -44,7 +44,7 @@ The "Issue triage" check labels incomplete issues `needs-triage` and comments wi
 - One issue per PR. Branch from `main`. The PR template's sections are all required.
 - **Before pushing, run the Metadata check yourself** with the title, body and labels you will use: `scripts/check-pr-metadata.sh --title "feat(requests): ..." --body-file /tmp/pr.md --labels "type: feature"`. After opening, `scripts/check-pr-metadata.sh --pr <n>` gives CI's answer for the live PR.
 - **Add the `type:` label in the very next call after creating the PR.** The create-PR API can't set labels; the check waits up to 60 s for it, then fails.
-- First line of the body: `Closes #<issue>` (or `Refs #<issue>` when it doesn't finish the issue). Area labels are added automatically from changed files.
+- Near the top of the body: `Closes #<issue>` (or `Refs #<issue>` when it doesn't finish the issue). Area labels are added automatically from changed files.
 - Fill **Risk and security impact**: data or permission changes, encryption and link secrets, Candid compatibility, cycles cost; "Low: <why>" if none.
 - A PR that changes `icp.yaml`, `scripts/`, `.github/workflows/` or `backend/signatures.did` also changes `docs/` or `README.md`, or carries the `no-docs-needed` label with the reason in the PR.
 - List reversible choices you made under "Choices I made" so the owner can overturn them.
