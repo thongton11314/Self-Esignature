@@ -140,6 +140,20 @@ export function createIcp() {
       return spaces.orderStatus(await identity(), orderId);
     },
     usdPerT: () => spaces.usdPerT(),
+    /** The free community canister: public balance and the caller's free uses left today. */
+    async community() {
+      if (!shared) return null;
+      const [balance, quota] = await Promise.all([
+        (await shared.reader()).balance(),
+        (await shared.actor(await identity())).freeQuota(),
+      ]);
+      return {
+        balance,
+        signaturesLeft: Number(quota.signaturesLeft),
+        requestsLeft: Number(quota.requestsLeft),
+        resetsInSeconds: Number(quota.resetsInSeconds),
+      };
+    },
     rates: () => spaces.rates(),
     async setImage(spaceId, kind, dataUrl) {
       return spaces.setImage(await identity(), spaceId, kind, dataUrl);

@@ -1,0 +1,140 @@
+<!doctype html>
+<!-- Source of docs/architecture.png. Render: node scripts/render-architecture.mjs -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #fff; color: #1b1f29; }
+  .wrap { width: 1400px; padding: 36px 40px 40px; box-sizing: border-box; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  .sub { color: #5d6678; margin: 0 0 26px; font-size: 15px; }
+  .cols { display: grid; grid-template-columns: 1.05fr 0.35fr 1.25fr; gap: 0; align-items: stretch; }
+  .zone { border-radius: 16px; padding: 18px; }
+  .browser { background: #f3f6ff; border: 2px solid #c9d5f5; }
+  .icp { background: #f2fbf5; border: 2px solid #b5e0c3; }
+  .zone h2 { margin: 0 0 4px; font-size: 18px; }
+  .zone .note { margin: 0 0 14px; font-size: 13px; color: #5d6678; }
+  .box { background: #fff; border: 1px solid #d7dce6; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size: 13.5px; line-height: 1.4; }
+  .box b { display: block; font-size: 14.5px; margin-bottom: 2px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
+  .js { background: #fff4d6; color: #8a5a00; }
+  .rust { background: #fde2d6; color: #a33a0b; }
+  .lvl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .lvl div { border-radius: 10px; padding: 8px 10px; font-size: 12.5px; line-height: 1.35; background: #fff; border: 1px solid #d7dce6; }
+  .lvl div b { display: block; font-size: 13px; }
+  .mid { display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 0 10px; }
+  .arrow { position: relative; font-size: 12.5px; text-align: center; color: #1b1f29; line-height: 1.35; }
+  .arrow::after { content: ''; display: block; height: 3px; background: #1f4fd1; margin: 6px 0 0; border-radius: 2px; }
+  .arrow.r::before { content: '▶'; position: absolute; right: -8px; bottom: -8px; color: #1f4fd1; font-size: 14px; }
+  .arrow.l::before { content: '◀'; position: absolute; left: -8px; bottom: -8px; color: #1f4fd1; font-size: 14px; }
+  .arrow small { color: #5d6678; display: block; }
+  .canisters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .can { background: #fff; border: 2px solid #8fd0a5; border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.4; }
+  .can h3 { margin: 0 0 4px; font-size: 15px; }
+  .can ul { margin: 6px 0 0; padding-left: 16px; }
+  .ext { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .ext div { background: #fff; border: 1px dashed #9fb0c8; border-radius: 10px; padding: 7px 9px; font-size: 12px; line-height: 1.35; }
+  .ext b { display: block; font-size: 12.5px; }
+  .bottom { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 18px; }
+  .card { border: 1px solid #d7dce6; border-radius: 14px; padding: 12px 14px; font-size: 13px; line-height: 1.45; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card ol, .card ul { margin: 0; padding-left: 18px; }
+  .key { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: #eef1f6; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Self e-Signature: architecture</h1>
+  <p class="sub">Documents are only ever readable in a signer's browser. The Internet Computer keeps fingerprints, encrypted copies and the audit trail, in a canister the person owns or in the free community canister.</p>
+
+  <div class="cols">
+    <div class="zone browser">
+      <h2>Browser (any device, works offline)</h2>
+      <p class="note">Static app: GitHub Pages, any host, or an ICP asset canister.</p>
+      <div class="lvl">
+        <div><b>1 · Device only</b>Free, no account. Sign and download. Nothing leaves the device.</div>
+        <div><b>2 · Community</b>Free with sign-in. Records and requests in the shared canister, daily fair use.</div>
+        <div><b>3 · Own space</b>~USD 1 once. A canister only you control. No limits.</div>
+      </div>
+      <div class="box"><b>Sign and place fields <span class="tag js">JS today</span></b>PDF view (pdf.js), stamping (pdf-lib), draw/type/upload signature, sign text, screen or photo without a file.</div>
+      <div class="box"><b>Send for signature <span class="tag js">JS today</span> <span class="tag rust">→ Rust/WASM next</span></b>AES-256-GCM encrypt in the browser, one link per signer: <span class="key">#sign/&lt;canister&gt;/&lt;id&gt;/&lt;slot&gt;/&lt;secret&gt;/&lt;key&gt;</span>. The part after <span class="key">#</span> never reaches a server.</div>
+      <div class="box"><b>Internet Identity <span class="tag js">JS shim, stays</span></b>Google, Apple, Microsoft or passkey. One private ID per app. Signs every call.</div>
+      <div class="box"><b>Verify</b>Fingerprint the PDF locally (SHA-256), look it up by the canister named inside the PDF. Free query calls.</div>
+    </div>
+
+    <div class="mid">
+      <div class="arrow r">Update calls<small>record, send, open, sign: ~3M instructions each; 1 MiB chunk ~28M</small></div>
+      <div class="arrow l">Query calls (free)<small>open request, download chunks, audit trail, verify, balance</small></div>
+      <div class="arrow r">Ciphertext only<small>1 MiB chunks, key never sent</small></div>
+    </div>
+
+    <div class="zone icp">
+      <h2>Internet Computer <span class="tag rust">Rust canisters</span></h2>
+      <p class="note">One Rust code base (ic-cdk + stable structures), two roles. All state in stable memory: upgrades never re-serialize it.</p>
+      <div class="canisters">
+        <div class="can">
+          <h3>Community canister (no owner)</h3>
+          Run by the app, funded by grants and donations. Public balance.
+          <ul>
+            <li>Signature records: 30 free a day per ID</li>
+            <li>Send for signature: 5 a day, ≤5 MB, ≤31 days</li>
+            <li>Directory: user → own space</li>
+            <li><span class="key">balance()</span>, <span class="key">freeQuota()</span></li>
+          </ul>
+        </div>
+        <div class="can">
+          <h3>Own space (one per person)</h3>
+          Created and paid by the person, who is its only controller and owner.
+          <ul>
+            <li>Signature records, no limits</li>
+            <li>Saved signature and initials</li>
+            <li>Send for signature: ≤32 MB, ≤1 year</li>
+            <li>Same code, installed from the app</li>
+          </ul>
+        </div>
+      </div>
+      <div class="box" style="margin-top:10px"><b>Inside each request</b>Signers and order · link secret hashes (SHA-256) · binding to the first ID that uses a link · encrypted document versions · audit events (created, sent, opened, viewed, signed, declined, completed, revoked, link replaced, extended, document deleted) with IC time, ID and fingerprint.</div>
+      <div class="ext">
+        <div><b>Cycles ledger</b>create space, top up, donate</div>
+        <div><b>CyclePay</b>card payments, USD rate</div>
+        <div><b>Cycles Minting</b>ICP/XDR rate</div>
+        <div><b>Email (optional)</b>reminder webhook you run</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="card">
+      <h3>Send for signature, step by step</h3>
+      <ol>
+        <li>Sender places fields per signer; the browser encrypts the PDF and details.</li>
+        <li><span class="key">createRequest</span> + <span class="key">putChunk</span> + <span class="key">sendRequest</span>.</li>
+        <li>Signer opens their link: <span class="key">recordOpen</span>, download and decrypt on their device.</li>
+        <li>In their turn: sign in, stamp, re-encrypt, upload, <span class="key">signRequest</span>.</li>
+        <li>Last signer adds the certificate page with the whole trail.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Security model</h3>
+      <ul>
+        <li>Canister and nodes see ciphertext, hashes and IDs only.</li>
+        <li>A forwarded link is dead once its signer signs in; links can be locked to an ID.</li>
+        <li>Links expire, can be replaced or revoked; per-link write budget (120/h).</li>
+        <li>Every signature is also a public record: who, which file, when.</li>
+        <li>Risk: a link leaked before its signer opens it exposes the document.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Cost rules</h3>
+      <ul>
+        <li>Reads are queries: free. Only state changes are update calls.</li>
+        <li>No timers: expiry is checked when a link is used.</li>
+        <li><span class="key">inspect_message</span> drops bad calls before they cost anything.</li>
+        <li>Instructions metered per method (<span class="key">callCosts</span>).</li>
+        <li>CI tests on a free local replica; deploy rarely.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -78,14 +78,12 @@ function addSigner(name) {
   renderChips();
 }
 
+/** Where requests live: the person's own space, else the free community canister. */
+const home = () => account.currentSpace() || icp.sharedId;
+
 async function startPrepare() {
-  if (!icp.principal()) {
-    toast('Sign in and set up your space first: your space keeps the request.');
-    account.openAccount();
-    return;
-  }
-  if (!account.currentSpace()) {
-    toast('Set up your space first: it keeps the encrypted document and the audit trail.');
+  if (!icp.principal() || !home()) {
+    toast('Sign in first: your requests and their audit trail are kept on the Internet Computer.');
     account.openAccount();
     return;
   }
@@ -139,12 +137,13 @@ function openSend() {
   $('#sendProgress').hidden = true;
   $('#sendGo').hidden = false;
   $('#sendClose').textContent = 'Cancel';
+  $('#sendFree').hidden = !!account.currentSpace();
   $('#sendDialog').showModal();
 }
 
 async function send() {
   const { state } = app;
-  const space = account.currentSpace();
+  const space = home();
   const progress = (t) => Object.assign($('#sendProgress'), { hidden: false, textContent: t });
   const title = $('#sendTitle').value.trim() || state.fileName;
   const anyOrder = $('#anyOrder').checked;
@@ -170,7 +169,7 @@ async function send() {
       );
       remember(space, r.id, { key: b64url(r.key), title, links: r.links.map((l) => ({ slot: l.slot, secret: b64url(l.secret) })) });
       store.set('lastSigner', null);
-      progress(`Sent. The document is stored encrypted in your space ${space}.`);
+      progress(space === icp.sharedId ? 'Sent. The document is stored encrypted in the free community canister.' : `Sent. The document is stored encrypted in your space ${space}.`);
       showLinks(space, r.id, r.key, meta, r.links);
       leavePrepare();
     } catch (err) {
@@ -231,9 +230,9 @@ async function openRequests(focus = null) {
   const list = $('#reqList');
   list.hidden = false;
   list.replaceChildren(el('div', { className: 'small', textContent: 'Loading…' }));
-  const space = account.currentSpace();
-  if (!space) {
-    list.replaceChildren(el('div', { className: 'small', textContent: 'Set up your space to send documents for signature.' }));
+  const space = home();
+  if (!space || !icp.principal()) {
+    list.replaceChildren(el('div', { className: 'small', textContent: 'Sign in to see the documents you sent for signature.' }));
     return;
   }
   try {
@@ -587,7 +586,7 @@ export function setupRequests(icpApi, accountApi, appApi) {
   $('#prepSend').addEventListener('click', openSend);
   $('#sendGo').addEventListener('click', send);
   $('#sendClose').addEventListener('click', () => $('#sendDialog').close());
-  $('#spaceRequests').addEventListener('click', () => { $('#accountDialog').close(); openRequests(); });
+  for (const id of ['#spaceRequests', '#acctRequests']) $(id).addEventListener('click', () => { $('#accountDialog').close(); openRequests(); });
   $('#reqBack').addEventListener('click', () => openRequests());
   $('#reqClose').addEventListener('click', () => $('#requestsDialog').close());
   $('#auditClose').addEventListener('click', () => $('#auditDialog').close());

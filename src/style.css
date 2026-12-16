@@ -257,3 +257,11 @@ main { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
 .audit-list time { display: block; font-size: 12px; color: var(--muted); }
 .audit-list span { word-break: break-word; }
 @media (max-width: 560px) { .send-signer { grid-template-columns: 26px 1fr; } .send-signer input[type=email] { grid-column: 2; } }
+
+.levels { display: grid; gap: 10px; }
+.level { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.level.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: #f6f8ff; }
+.level b { font-size: 15px; }
+.level p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
+.lv-tag { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--accent); background: #e8eefc; border-radius: 999px; padding: 2px 8px; }
+.level .btn { align-self: flex-start; }

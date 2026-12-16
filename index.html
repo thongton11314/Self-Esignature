@@ -186,23 +186,45 @@
             <button type="button" class="btn" data-provider="microsoft">Microsoft</button>
           </div>
           <p class="small center">No account is needed to sign: close this to sign without one. Your documents never leave this device either way.</p>
+          <p class="small center muted">Signed in, your records are free in the community canister. Want full ownership? Set up your own space later.</p>
         </section>
 
         <section data-acct="nospace" hidden>
           <h2>Welcome</h2>
           <div class="kv"><b>Your ID</b><code class="acct-principal"></code></div>
-          <h3>Set up your signature space</h3>
-          <p>Your space is a small program on the Internet Computer that keeps your signature and the record of what you signed. You create it, you pay for it, and only you control it.</p>
-          <details class="why" open>
-            <summary>Why do I pay, and what do I get?</summary>
+          <h3>Where should your signature records live?</h3>
+          <div class="levels">
+            <div class="level">
+              <span class="lv-tag">Free</span>
+              <b>On this device only</b>
+              <p>Sign and download. Nothing goes on-chain and no account is needed. Sign out to use it this way.</p>
+            </div>
+            <div class="level on">
+              <span class="lv-tag">Free · you're here</span>
+              <b>Free community records</b>
+              <p>Your signatures and audit trails are recorded in the shared community canister, so anyone can verify them. Up to 30 signatures and 5 documents sent for signature a day.</p>
+              <p class="small muted">It never sees a readable document: a file you send for signature is stored only as an encrypted copy, and the key is only in your links.</p>
+              <div class="row wrap">
+                <button type="button" class="btn small" id="acctRequests">Sent for signature</button>
+                <button type="button" class="btn small ghost" id="acctSupport">Support the free service</button>
+              </div>
+            </div>
+            <div class="level">
+              <span class="lv-tag">About USD 1, once</span>
+              <b>Your own space</b>
+              <p>A canister only you control: no daily limits, your saved signature on every device, documents up to 32 MB. Move from the community records anytime.</p>
+              <button type="button" class="btn small primary" id="acctSetup">Set up my space</button>
+            </div>
+          </div>
+          <details class="why">
+            <summary>Why would I pay for my own space?</summary>
             <ul>
               <li><b>You pay the network, not us.</b> Running your space uses "cycles", the Internet Computer's fuel. Your payment turns into cycles inside your own space. The app's makers get nothing and hold nothing.</li>
               <li><b>Not a subscription.</b> You pay once. Nothing renews or charges you again. Setting up costs about USD 1, each signature costs well under a cent, and staying online costs cents a year, so USD 5 lasts for years. Top up only when you want to.</li>
               <li><b>You own it.</b> You are its only controller. Nobody else, including the app's makers, can read your signature, change your records or shut your space down. It keeps working with any copy of this open-source app.</li>
-              <li><b>Almost nothing is stored.</b> Only your signature and initials (change or delete them anytime) and the fingerprints of files you sign. Never your documents, file names or contacts.</li>
+              <li><b>Almost nothing is stored.</b> Only your signature and initials (change or delete them anytime), the fingerprints of files you sign, and encrypted documents you send for signature until you delete them. Never readable documents, file names or contacts.</li>
             </ul>
           </details>
-          <button type="button" class="btn primary big" id="acctSetup">Set up my space</button>
         </section>
 
         <section data-acct="fund" hidden>
@@ -240,7 +262,10 @@
             <button type="button" class="btn" id="spaceEditSig">Change my signature</button>
             <button type="button" class="btn" id="spaceDelSig">Delete it</button>
           </div>
-          <button type="button" class="btn" id="spaceRequests">Sent for signature</button>
+          <div class="row3">
+            <button type="button" class="btn" id="spaceRequests">Sent for signature</button>
+            <button type="button" class="btn ghost" id="spaceSupport">Support the free service</button>
+          </div>
           <div id="spaceMsg" class="result" hidden></div>
         </section>
 
@@ -269,6 +294,7 @@
               <option value="30">30 days</option>
             </select>
           </label>
+          <p class="small muted" id="sendFree">Free in the community canister: 5 documents a day, up to 5 MB, links for up to 30 days. Your own space has no limits.</p>
           <label class="check-row"><input type="checkbox" id="sendCert" checked /> Add a certificate page with the audit trail when everyone has signed</label>
           <details class="why">
             <summary>Who can see the document?</summary>
@@ -287,6 +313,31 @@
           <button type="button" class="btn primary" id="sendGo">Encrypt and send</button>
         </div>
       </form>
+    </dialog>
+
+    <!-- The free community canister: balance and donations -->
+    <dialog id="supportDialog" class="dialog">
+      <div class="dialog-body">
+        <h2>Keep the free service running</h2>
+        <p class="small">Free community records run on one shared canister on the Internet Computer. It pays for every free signature with cycles, and anyone can top it up. Nobody profits: donations become cycles inside the canister.</p>
+        <div class="kv">
+          <b>Canister</b><code id="supId">…</code>
+          <b>Balance</b><span id="supBal">…</span>
+          <b>Covers about</b><span id="supCovers">…</span>
+          <b>You today</b><span id="supQuota">…</span>
+        </div>
+        <div class="row3">
+          <button type="button" class="btn" data-donate="5">Donate USD 5</button>
+          <button type="button" class="btn primary" data-donate="10">Donate USD 10</button>
+          <button type="button" class="btn" data-donate="25">Donate USD 25</button>
+        </div>
+        <button type="button" class="btn ghost" id="supCycles">Donate 1T cycles from my balance</button>
+        <p class="small muted">Card payments by CyclePay (Stripe checkout) go straight to the canister. You can also send cycles to its ID from any wallet.</p>
+        <div id="supMsg" class="result" hidden></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="supClose">Close</button>
+        </div>
+      </div>
     </dialog>
 
     <!-- Requests you sent -->
