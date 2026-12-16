@@ -28,7 +28,7 @@ jobs:
         # backend: the canister. seal: the PDF seal built to WebAssembly.
         crate: [backend, seal]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: Check Cargo.lock against the RustSec advisory database
@@ -41,7 +41,7 @@ jobs:
     name: npm audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -66,7 +66,7 @@ jobs:
         # and the seal. actions: these workflows themselves.
         language: [javascript-typescript, rust, actions]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
