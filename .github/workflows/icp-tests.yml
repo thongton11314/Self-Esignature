@@ -1,0 +1,74 @@
+name: ICP tests
+
+# Starts a local Internet Computer network on GitHub's runner, deploys the
+# `signatures` canister, and runs the end-to-end tests against it: the shared
+# signature log, a person's own space, and "send for signature" requests.
+# Runs on every pull request and on every push to main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: icp-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  icp-tests:
+    name: Signing tests on a local ICP network
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust with the WebAssembly target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
+
+      - name: Install dependencies and icp-cli
+        run: |
+          npm ci
+          npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm
+          icp --version
+
+      - name: Start a local ICP network
+        run: |
+          icp network start -d
+          icp network status --json
+
+      - name: Deploy the signatures canister
+        run: icp deploy signatures
+
+      - name: Build the space canister (public/space/signatures.wasm.gz)
+        run: npm run build:space
+
+      - name: Shared signature log test
+        run: npm run icp:test
+
+      - name: Own space test
+        run: npm run icp:space-test
+
+      - name: Send-for-signature requests test
+        run: npm run icp:requests-test
+
+      - name: Stop the local network
+        if: always()
+        run: icp network stop || true
