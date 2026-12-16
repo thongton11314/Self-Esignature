@@ -97,6 +97,10 @@ docs/architecture.md    how it all fits together, security model, costs
 docs/icp.md             Internet Identity setup, costs, deployment
 ```
 
+## Security
+
+Please report security problems privately: see [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT. Anyone may use, fork, host and modify it, including the canister.
