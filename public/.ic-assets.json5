@@ -1,0 +1,17 @@
+// Asset canister settings for the ICP-hosted copy (see docs/icp.md).
+// Internet Identity reads these files from the browser, so they must be
+// uploaded (dot folders are skipped by default) and readable cross-origin.
+[
+  {
+    match: ".well-known",
+    ignore: false,
+  },
+  {
+    match: ".well-known/*",
+    ignore: false,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Content-Type": "application/json",
+    },
+  },
+]
