@@ -2,4 +2,7 @@
 
 name: signatures
 recipe:
-  type: "@dfinity/motoko@v5.1.0"
+  type: "@dfinity/rust@v3.4.0"
+  configuration:
+    package: signatures
+    candid: signatures.did

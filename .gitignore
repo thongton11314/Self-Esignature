@@ -5,4 +5,4 @@ public/pdfjs
 .DS_Store
 # Internet Computer local state
 .icp/
-backend/.mops/
+backend/target/

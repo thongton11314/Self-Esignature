@@ -122,6 +122,9 @@ export const idlFactory = ({ IDL }) => {
     signRequest: IDL.Func([IDL.Nat, LinkAuth, IDL.Nat, IDL.Vec(IDL.Nat8)], [R(Attestation)], []),
     declineRequest: IDL.Func([IDL.Nat, LinkAuth], [R(IDL.Null)], []),
     callCosts: IDL.Func([], [IDL.Vec(CallCost)], ['query']),
+    // The free community canister: public balance, and what the caller may still do today.
+    balance: IDL.Func([], [IDL.Nat], ['query']),
+    freeQuota: IDL.Func([], [IDL.Record({ community: IDL.Bool, signaturesLeft: IDL.Nat, requestsLeft: IDL.Nat, resetsInSeconds: IDL.Nat })], ['query']),
     attest: IDL.Func([IDL.Vec(IDL.Nat8), IDL.Opt(IDL.Vec(IDL.Nat8))], [IDL.Variant({ ok: Attestation, err: AttestError })], []),
     getAttestation: IDL.Func([IDL.Nat], [IDL.Opt(Attestation)], ['query']),
     findByHash: IDL.Func([IDL.Vec(IDL.Nat8), IDL.Nat, IDL.Nat], [IDL.Vec(Attestation)], ['query']),

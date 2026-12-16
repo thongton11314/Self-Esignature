@@ -45,13 +45,11 @@ await check('the owner has a space', async () => {
 
 const meta = { v: 1, title: 'Lease', signers: [{ name: 'Bob' }, { name: 'Dave' }, { name: 'Carol' }], fields: [{ signer: 0, type: 'signature', page: 1, x: 0.1, y: 0.8, w: 0.3, h: 0.05 }] };
 let sent;
-await check('only the owner can send, and the shared log refuses requests', async () => {
+await check('only the owner can send from a space', async () => {
   await assert.rejects(
     req.create(mallory, space, { bytes: doc, meta, signers: [{ order: 1 }] }),
-    /notOwner|refused/, // inspect_message turns non-owners away before they cost anything
+    /notOwner|refused|rejected/, // inspect_message turns non-owners away before they cost anything
   );
-  const shared = icp('canister', 'status', 'signatures', '-i');
-  await assert.rejects(req.create(alice, shared, { bytes: doc, meta, signers: [{ order: 1 }] }));
   // Bob and Dave sign first, in any order; Carol signs last.
   sent = await req.create(alice, space, { bytes: doc, meta, signers: [{ order: 1 }, { order: 1 }, { order: 2 }], days: 7 });
   assert.equal(sent.view.status, 'open');
@@ -192,6 +190,24 @@ await check('a signer can be locked to a known ID', async () => {
   const l = { slot: 0, secret: r.links[0].secret };
   await assert.rejects(req.recordOpen(mallory, space, r.id, l, r.key), code('wrongSigner'));
   await req.recordOpen(carol, space, r.id, l, r.key);
+});
+
+await check('the free community canister takes requests from anyone signed in, within fair use', async () => {
+  const shared = icp('canister', 'status', 'signatures', '-i');
+  const small = doc.subarray(0, 5000);
+  const r = await req.create(mallory, shared, { bytes: small, meta, signers: [{ order: 1 }] });
+  assert.equal((await req.open(mallory, shared, r.id, null, r.key)).status, 'open');
+  await assert.rejects(req.open(alice, shared, r.id, null, r.key), code('notOwner'), 'only its sender manages it');
+  assert.equal((await req.list(alice, shared)).length, 0);
+  // Free documents are capped at 5 MB; a space allows 32 MB.
+  await assert.rejects(req.create(mallory, shared, { bytes: new Uint8Array(6 * CHUNK_BYTES), meta, signers: [{ order: 1 }] }), code('tooLarge'));
+  // Five free requests a day per ID (a refused one does not count).
+  for (let i = 0; i < 4; i++) await req.create(mallory, shared, { bytes: small, meta, signers: [{ order: 1 }] });
+  await assert.rejects(req.create(mallory, shared, { bytes: small, meta, signers: [{ order: 1 }] }), code('rateLimited'));
+  const q = await (await req.actor(mallory, shared)).freeQuota();
+  assert.equal(q.community, true);
+  assert.equal(Number(q.requestsLeft), 0);
+  assert.ok((await (await req.actor(null, shared)).balance()) > 0n, 'the balance is public');
 });
 
 await check('each link has a write budget', async () => {

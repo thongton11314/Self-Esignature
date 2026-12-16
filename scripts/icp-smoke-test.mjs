@@ -76,7 +76,7 @@ await check('wrong hash length is refused', async () => {
   await assert.rejects(log.attest(alice, 'abcd', null), /32-byte/);
 });
 
-await check('one signer is rate limited after 30 records an hour', async () => {
+await check('one ID gets 30 free records a day on the community canister', async () => {
   const carol = Ed25519KeyIdentity.generate();
   for (let i = 0; i < 30; i++) await log.attest(carol, sha(`carol-${i}-${Math.random()}`), null);
   await assert.rejects(log.attest(carol, sha(`carol-extra-${Math.random()}`), null), /Too many signatures/);

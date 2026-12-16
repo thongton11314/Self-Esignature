@@ -1,0 +1,28 @@
+[package]
+name = "signatures"
+version = "0.2.0"
+edition = "2021"
+description = "Signature records, a person's own signing space, and send-for-signature requests with an audit trail"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+candid = "0.10"
+ic-cdk = "0.20"
+ic-stable-structures = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11.19"
+sha2 = "0.10"
+
+[dev-dependencies]
+candid_parser = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true
