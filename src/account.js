@@ -88,9 +88,16 @@ async function renderSpace() {
     $('#spaceSig').textContent = st.hasSignature ? 'Yes, kept in your space' : 'Not yet (saved when you make one)';
     const perDay = Number(st.burnPerDay) || 1;
     const years = Number(st.cycles) / perDay / 365;
-    $('#spaceBal').textContent = `${fmtUsd(st.cycles)} left (${(Number(st.cycles) / 1e12).toFixed(2)}T cycles) · uses ${fmtUsd(st.burnPerDay * 365n)} a year while idle, so it lasts ${years > 50 ? 'decades' : `about ${Math.max(1, Math.round(years))} years`}`;
+    const lasts = years > 50 ? 'decades' : years >= 1 ? `about ${Math.round(years)} years` : `about ${Math.max(1, Math.round(years * 12))} months`;
+    $('#spaceBal').textContent = `${fmtUsd(st.cycles)} left (${(Number(st.cycles) / 1e12).toFixed(2)}T cycles) · uses ${fmtUsd(st.burnPerDay * 365n)} a year while idle, so it lasts ${lasts}`;
     $('#spaceMeter').style.width = `${Math.min(100, (Number(st.cycles) / 7e12) * 100)}%`;
     $('#spaceDelSig').disabled = !st.hasSignature;
+    // A space that runs out of cycles is frozen, and later deleted with everything in it.
+    const warn = years < 1 ? `Your space has less than a year of cycles left. If it runs out it stops, and after a while the Internet Computer deletes it with everything in it. Add funds to keep it.` : '';
+    $('#spaceWarn').hidden = !warn;
+    $('#spaceWarn').textContent = warn;
+    const current = await icp.spaceCodeHashes().catch(() => []);
+    $('#spaceUpgrade').hidden = !st.moduleHash || !current.length || current.includes(st.moduleHash);
   } catch (err) {
     console.error(err);
     message($('#spaceMsg'), `Could not read your space: ${err.message}`);
@@ -215,7 +222,9 @@ async function saveMail(off) {
   try {
     const key = $('#mailKey').value.trim();
     if (!off && !key) throw new Error('Enter the API key again to save changes.');
-    await icp.requests.setMailer(await icp.identity(), space, off ? null : { kind: $('#mailKind').value, url: $('#mailUrl').value.trim(), apiKey: key, from: $('#mailFrom').value.trim() });
+    // Emailed links must start with this app's address (checked by the canister).
+    const appUrl = `${location.origin}${location.pathname}`;
+    await icp.requests.setMailer(await icp.identity(), space, off ? null : { kind: $('#mailKind').value, url: $('#mailUrl').value.trim(), apiKey: key, from: $('#mailFrom').value.trim(), appUrl });
     (await import('./requests.js')).forgetMailer(space);
     $('#mailDialog').close();
     toast(off ? 'Email invites are off.' : 'Email invites are on.');
@@ -271,7 +280,15 @@ export function setupAccount(icpApi, { onStateChange }) {
     render();
   });
 
-  $('#acctSetup').addEventListener('click', renderFund);
+  $('#acctSetup').addEventListener('click', () => {
+    // Control of a space follows the sign-in ID, which depends on the app's address unless
+    // a fixed derivation origin is set. Without one, moving the app would lock people out.
+    if (!icp.stableOrigin) {
+      toast('Own spaces are off on this copy of the app: it has no fixed sign-in origin, so you could lose control of your space if the app moves. See docs/icp.md.', 8000);
+      return;
+    }
+    renderFund();
+  });
   for (const id of ['#acctSupport', '#spaceSupport']) $(id).addEventListener('click', () => { dlg.close(); openSupport(); });
   $('#spaceMail').addEventListener('click', () => { dlg.close(); openMail(); });
   $('#mailForm').addEventListener('submit', (e) => { e.preventDefault(); saveMail(false); });
@@ -311,6 +328,20 @@ export function setupAccount(icpApi, { onStateChange }) {
     if (await payByCard(fundUsd, null, $('#fundStatus'))) await createFromBalance();
   });
   $('#fundUseBalance').addEventListener('click', createFromBalance);
+
+  $('#spaceUpgrade').addEventListener('click', async () => {
+    const msg = $('#spaceMsg');
+    if (!confirm('Update your space to the latest code from this app? Your records, signature and requests stay.')) return;
+    $('#spaceUpgrade').disabled = true;
+    try {
+      await icp.upgradeSpace(spaceId, (step) => message(msg, step));
+      renderSpace();
+    } catch (err) {
+      message(msg, `Could not update your space: ${err.message}`);
+    } finally {
+      $('#spaceUpgrade').disabled = false;
+    }
+  });
 
   $('#spaceTopUp').addEventListener('click', async () => {
     const msg = $('#spaceMsg');

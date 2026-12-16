@@ -78,8 +78,16 @@ type MailerConfig = record {
   from : text;
   kind : MailerKind;
   apiKey : text;
+  // The app's address (everything before `#` in a signing link). Emailed links must
+  // start with it. Required on the community canister.
+  appUrl : opt text;
 };
-type MailerInfo = record { url : text; from : text; kind : MailerKind };
+type MailerInfo = record {
+  url : text;
+  from : text;
+  kind : MailerKind;
+  appUrl : opt text;
+};
 type MailerKind = variant { resend; webhook };
 type NewImage = record { data : blob; mime : text };
 type NewRequest = record {

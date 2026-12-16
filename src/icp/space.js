@@ -151,6 +151,40 @@ export class Spaces {
     return spaceId;
   }
 
+  /** SHA-256 (hex) of the space code this copy of the app ships, gzipped and plain. */
+  async codeHashes() {
+    const gz = await this.loadWasm();
+    const hex = async (b) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const out = [await hex(gz)];
+    if (typeof DecompressionStream !== 'undefined') {
+      try {
+        const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        out.push(await hex(plain));
+      } catch { /* not gzipped */ }
+    }
+    return out;
+  }
+
+  /**
+   * Moves a space the person controls to the code this app ships. Its records, requests
+   * and audit trails stay (they live in stable memory). Checks the module hash afterwards.
+   */
+  async upgradeSpace(identity, spaceId, progress = () => {}) {
+    progress('Updating your space…');
+    const wasm = await this.loadWasm();
+    const mgmt = await this.management(identity);
+    await mgmt.install_code({
+      mode: { upgrade: [{ skip_pre_upgrade: [], wasm_memory_persistence: [] }] },
+      canister_id: Principal.from(spaceId),
+      wasm_module: wasm,
+      arg: EMPTY_ARGS,
+      sender_canister_version: [],
+    });
+    const st = await this.status(identity, spaceId);
+    if (!(await this.codeHashes()).includes(st.moduleHash)) throw new Error('The update did not take: your space runs other code than this app ships.');
+    progress('Your space is up to date.');
+  }
+
   /** Install the code into an empty canister the person controls, then claim it. */
   async installSpace(identity, spaceId, progress = () => {}) {
     progress('Installing the signature code…');
@@ -187,6 +221,7 @@ export class Spaces {
       burnPerDay: s.idle_cycles_burned_per_day,
       memoryBytes: Number(s.memory_size),
       running: 'running' in s.status,
+      moduleHash: s.module_hash[0] ? [...s.module_hash[0]].map((x) => x.toString(16).padStart(2, '0')).join('') : null,
       owner: info.owner[0]?.toText() ?? null,
       total: Number(info.total),
       hasSignature: info.hasSignature,

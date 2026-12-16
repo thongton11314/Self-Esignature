@@ -21,7 +21,7 @@ export const idlFactory = ({ IDL }) => {
   const ProfileError = IDL.Variant({ notOwner: IDL.Null, tooLarge: IDL.Record({ maxBytes: IDL.Nat }), badMime: IDL.Null });
   const ClaimError = IDL.Variant({ alreadyOwned: IDL.Principal, notController: IDL.Null });
   const RegisterError = IDL.Variant({ anonymousCaller: IDL.Null, notYourSpace: IDL.Null, unreachable: IDL.Text });
-  // Send for signature (see backend/src/mixins/Requests.mo).
+  // Send for signature (see backend/src/requests.rs).
   const LinkAuth = IDL.Record({ slot: IDL.Nat, secret: IDL.Vec(IDL.Nat8) });
   const Status = IDL.Variant({ draft: IDL.Null, open: IDL.Null, completed: IDL.Null, declined: IDL.Null, revoked: IDL.Null, expired: IDL.Null });
   const SlotView = IDL.Record({
@@ -106,8 +106,8 @@ export const idlFactory = ({ IDL }) => {
   });
   const CodeLock = IDL.Record({ verifier: IDL.Vec(IDL.Nat8), wrappedKey: IDL.Vec(IDL.Nat8) });
   const MailerKind = IDL.Variant({ resend: IDL.Null, webhook: IDL.Null });
-  const MailerConfig = IDL.Record({ kind: MailerKind, url: IDL.Text, apiKey: IDL.Text, from: IDL.Text });
-  const MailerInfo = IDL.Record({ kind: MailerKind, url: IDL.Text, from: IDL.Text });
+  const MailerConfig = IDL.Record({ kind: MailerKind, url: IDL.Text, apiKey: IDL.Text, from: IDL.Text, appUrl: IDL.Opt(IDL.Text) });
+  const MailerInfo = IDL.Record({ kind: MailerKind, url: IDL.Text, from: IDL.Text, appUrl: IDL.Opt(IDL.Text) });
   const Invite = IDL.Record({ to: IDL.Text, subject: IDL.Text, text: IDL.Text });
   const NewRequest = IDL.Record({
     originalHash: IDL.Vec(IDL.Nat8),

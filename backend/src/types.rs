@@ -341,6 +341,10 @@ pub struct MailerConfig {
     #[serde(rename = "apiKey")]
     pub api_key: String,
     pub from: String,
+    /// The app's address (everything before `#` in a signing link). Emailed links must
+    /// start with it. Required on the community canister.
+    #[serde(rename = "appUrl")]
+    pub app_url: Option<String>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug)]
@@ -348,6 +352,8 @@ pub struct MailerInfo {
     pub kind: MailerKind,
     pub url: String,
     pub from: String,
+    #[serde(rename = "appUrl")]
+    pub app_url: Option<String>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug)]

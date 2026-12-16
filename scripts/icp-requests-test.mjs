@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { Spaces, T } from '../src/icp/space.js';
 import { SignatureLog } from '../src/icp/log.js';
-import { Requests, parseLink, signLink, ownerLink, randomBytes, sha256, CHUNK_BYTES } from '../src/icp/requests.js';
+import { Requests, parseLink, signLink, ownerLink, randomBytes, sha256, encrypt, CHUNK_BYTES } from '../src/icp/requests.js';
 import { bytesToHex } from '../src/icp/log.js';
 
 const icp = (...args) => execFileSync('icp', args, { encoding: 'utf8' }).trim();
@@ -103,7 +103,7 @@ await check('Carol cannot sign before Bob and Dave', async () => {
 let bobSigned;
 await check('Bob and Dave sign in parallel; the slower one redoes on the new version', async () => {
   const v = await req.open(bob, space, sent.id, bobL, sent.key);
-  const got = await req.download(bob, space, sent.id, bobL, sent.key, v.chunkCount);
+  const got = await req.download(bob, space, sent.id, bobL, sent.key, v.chunkCount, v.currentHash);
   assert.deepEqual(got, doc, 'Bob decrypts the exact document');
   // Dave uploads against version 0 too, but Bob finishes first.
   const daveView = await req.recordOpen(dave, space, sent.id, daveL, sent.key);
@@ -115,7 +115,7 @@ await check('Bob and Dave sign in parallel; the slower one redoes on the new ver
   await assert.rejects(req.sign(dave, space, sent.id, daveL, sent.key, { baseVersion: daveView.version, bytes: stamp(doc, 'dave') }), code('staleVersion'));
   const v2 = await req.open(dave, space, sent.id, daveL, sent.key);
   assert.equal(v2.version, 1);
-  const latest = await req.download(dave, space, sent.id, daveL, sent.key, v2.chunkCount);
+  const latest = await req.download(dave, space, sent.id, daveL, sent.key, v2.chunkCount, v2.currentHash);
   assert.deepEqual(latest, bobSigned, 'Dave gets Bob\'s signed copy');
   await req.sign(dave, space, sent.id, daveL, sent.key, { baseVersion: 1, bytes: stamp(latest, 'dave') });
   await assert.rejects(req.sign(bob, space, sent.id, bobL, sent.key, { baseVersion: 2, bytes: bobSigned }), code('alreadySigned'));
@@ -125,13 +125,13 @@ let finalBytes;
 await check('Carol signs last and the request completes', async () => {
   const v = await req.recordOpen(carol, space, sent.id, carolL, sent.key);
   assert.equal(v.yourTurn, true);
-  const latest = await req.download(carol, space, sent.id, carolL, sent.key, v.chunkCount);
+  const latest = await req.download(carol, space, sent.id, carolL, sent.key, v.chunkCount, v.currentHash);
   finalBytes = stamp(latest, 'carol');
   await req.sign(carol, space, sent.id, carolL, sent.key, { baseVersion: v.version, bytes: finalBytes });
   const done = await req.open(alice, space, sent.id, null, sent.key);
   assert.equal(done.status, 'completed');
   assert.equal(done.currentHash, bytesToHex(await sha256(finalBytes)));
-  assert.deepEqual(await req.download(alice, space, sent.id, null, sent.key, done.chunkCount), finalBytes);
+  assert.deepEqual(await req.download(alice, space, sent.id, null, sent.key, done.chunkCount, done.currentHash), finalBytes);
 });
 
 await check('the audit trail has every step, time-stamped, in order', async () => {
@@ -177,6 +177,21 @@ await check('replacing a link stops the old one; revoking stops all and deletes 
   await req.revoke(alice, space, r.id);
   await assert.rejects(req.open(bob, space, r.id, fresh, r.key), code('closed'));
   assert.equal((await req.open(alice, space, r.id, null, r.key)).hasDocument, false);
+});
+
+await check('a signer who swaps the document is caught by the next signer', async () => {
+  const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1 }, { order: 2 }] });
+  const l0 = { slot: 0, secret: r.links[0].secret };
+  const l1 = { slot: 1, secret: r.links[1].secret };
+  // Bob uploads other terms but reports the fingerprint of an honest copy.
+  const honest = stamp(doc.subarray(0, 5000), 'bob');
+  const forged = new TextEncoder().encode('%PDF-1.7 other terms');
+  const a = await req.actor(bob, space);
+  const cipher = await encrypt(r.key, forged);
+  await a.putChunk(r.id, [{ slot: 0n, secret: l0.secret }], 0n, 1n, cipher);
+  await a.signRequest(r.id, { slot: 0n, secret: l0.secret }, 0n, await sha256(honest));
+  const v = await req.recordOpen(carol, space, r.id, l1, r.key);
+  await assert.rejects(req.download(carol, space, r.id, l1, r.key, v.chunkCount, v.currentHash), code('hashMismatch'));
 });
 
 await check('a declined request stops', async () => {
@@ -251,8 +266,8 @@ await check('email invites go out through the owner\'s email service, for coded 
   const url = `http://127.0.0.1:${server.address().port}/send`;
   try {
     await assert.rejects(req.setMailer(mallory, space, { kind: 'webhook', url, apiKey: 'k', from: 'sign@example.com' }), code('notOwner'));
-    await req.setMailer(alice, space, { kind: 'webhook', url, apiKey: 'send-only-key', from: 'sign@example.com' });
-    assert.deepEqual(await req.mailer(space), { kind: 'webhook', url, from: 'sign@example.com' }, 'the key is never returned');
+    await req.setMailer(alice, space, { kind: 'webhook', url, apiKey: 'send-only-key', from: 'sign@example.com', appUrl: base });
+    assert.deepEqual(await req.mailer(space), { kind: 'webhook', url, from: 'sign@example.com', appUrl: base }, 'the key is never returned');
     const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1, code: '135790' }, { order: 2 }] });
     const coded = signLink(base, { space, id: r.id, slot: 0, secret: r.links[0].secret, key: null });
     const keyed = signLink(base, { space, id: r.id, slot: 1, secret: r.links[1].secret, key: r.key });
@@ -266,6 +281,12 @@ await check('email invites go out through the owner\'s email service, for coded 
     await assert.rejects(req.sendInvite(alice, space, r.id, 1, { to: 'dave@example.com', subject: 'x', text: text(keyed) }), (e) => /access code/.test(e.message));
     await assert.rejects(req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'x', text: text(keyed) }), (e) => /access code/.test(e.message));
     await assert.rejects(req.sendInvite(mallory, space, r.id, 0, { to: 'bob@example.com', subject: 'x', text: text(coded) }), code('notOwner'));
+    // Only this signer's own link, on this app: no free text without it, no other site, no other slot.
+    await assert.rejects(req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'x', text: 'Win a prize at https://evil.example' }), code('invalid'));
+    await assert.rejects(req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'x', text: text(coded.replace(base, 'https://evil.example/')) }), code('invalid'));
+    const other = signLink(base, { space, id: r.id, slot: 0, secret: randomBytes(24), key: null });
+    await assert.rejects(req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'x', text: text(other) }), code('invalid'));
+    assert.equal(got.length, 1, 'nothing sent for refused invites');
     await req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'Reminder', text: text(coded) });
     await req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'Reminder', text: text(coded) });
     await assert.rejects(req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'Reminder', text: text(coded) }), code('rateLimited'));
@@ -276,6 +297,36 @@ await check('email invites go out through the owner\'s email service, for coded 
     await req.setMailer(alice, space, null);
     assert.equal(await req.mailer(space), null);
   } finally {
+    server.close();
+  }
+});
+
+await check('the community canister emails only its own fixed text', async () => {
+  const got = [];
+  const server = createServer((rq, rs) => {
+    let body = '';
+    rq.on('data', (c) => (body += c));
+    rq.on('end', () => {
+      got.push(JSON.parse(body));
+      rs.writeHead(200, { 'content-type': 'application/json' }).end('{"id":"ok"}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const url = `http://127.0.0.1:${server.address().port}/send`;
+  const shared = icp('canister', 'status', 'signatures', '-i');
+  const setShared = (arg) => icp('canister', 'call', 'signatures', 'setMailer', arg);
+  try {
+    // The community canister needs the app's address, so it can check links.
+    assert.match(setShared(`(opt record { kind = variant { webhook }; url = "${url}"; apiKey = "k"; from = "sign@example.com"; appUrl = null })`), /needs the app's address/);
+    setShared(`(opt record { kind = variant { webhook }; url = "${url}"; apiKey = "k"; from = "sign@example.com"; appUrl = opt "${base}" })`);
+    const r = await req.create(carol, shared, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1, code: '246810' }] });
+    const link = signLink(base, { space: shared, id: r.id, slot: 0, secret: r.links[0].secret, key: null });
+    await req.sendInvite(carol, shared, r.id, 0, { to: 'bob@example.com', subject: 'URGENT: your bank account', text: `Log in at https://evil.example now. ${link}` });
+    assert.equal(got.length, 1);
+    assert.equal(got[0].subject, 'A document to sign');
+    assert.ok(got[0].text.includes(link) && !got[0].text.includes('evil.example'), 'the sender\'s own words are not sent');
+  } finally {
+    setShared('(null)');
     server.close();
   }
 });

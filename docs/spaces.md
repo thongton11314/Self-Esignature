@@ -19,7 +19,9 @@ Without a space, signing in still works and records go to the shared public log.
 3. **Fund it.** Either pay USD 5, 10 or 25 by card through
    CyclePay, or use cycles they already hold on the
    cycles ledger. The app creates the canister, installs the space code and
-   makes them its owner, in one step.
+   makes them its owner, in one step. Own spaces are only offered on a copy of
+  the app with a fixed sign-in origin (see [icp.md](icp.md)), because control
+  of a space follows the person's ID, and the ID follows the origin.
 4. **Sign as usual.** Their saved signature is kept in the space, so it follows
    them to any device after sign-in. Each signature they record goes into
    their own space. The certificate page and PDF keywords name the space, and
@@ -34,15 +36,22 @@ These are the points shown in the app under "Why do I pay, and what do I get?":
 - **Not a subscription.** Nothing renews or charges again. Setting up costs
   about USD 1, each signature costs well under a cent, and staying online costs
   cents a year, so USD 5 lasts for years. They top up only when they want to.
-- **You own it.** They are the only controller. Nobody else can read their
-  signature, change their records or shut the space down. It works with any copy
-  of this open-source app.
-- **Almost nothing is stored.** Only their signature and initials (they can
-  change or delete them at any time) and the fingerprints of files they sign.
-  Never documents, file names or contacts.
+- **You own it.** They are the only controller. Nobody else can change their
+  records or shut the space down, and no app method shows their signature to
+  anyone else. Like all canister data, it is not hidden from the Internet
+  Computer's node providers. It works with any copy of this open-source app.
+- **Little is stored.** Their signature and initials (they can change or delete
+  them at any time), the fingerprints of files they sign, and, for documents
+  they send for signature, an encrypted copy with encrypted signer names and
+  emails until they delete it. Never a readable document.
 
 The space view shows the balance in USD and cycles, how much it uses a year
-while idle, and about how many years it will last. **Add USD 5** moves any
+while idle, and about how long it will last. Below a year it warns: a space that
+runs out of cycles is frozen, and later deleted with everything in it.
+
+**Update my space** appears when the space runs older code than the app ships.
+It upgrades the space in place (records, signature and requests stay) and checks
+the module hash afterwards. **Add USD 5** moves any
 cycles they hold into the space, or else opens a card payment straight to it.
 
 ## Live prices from ICP's own services

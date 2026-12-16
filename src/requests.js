@@ -357,7 +357,7 @@ async function showRequest(space, id, key) {
   if (v.hasDocument) {
     buttons.push(
       act(v.status === 'completed' ? 'Download signed PDF' : 'Download current copy', async () => {
-        const bytes = await icp.requests.download(identity, space, id, null, key, v.chunkCount);
+        const bytes = await icp.requests.download(identity, space, id, null, key, v.chunkCount, v.currentHash);
         saveFile(bytes, `${meta.title}${v.status === 'completed' ? '-signed' : ''}.pdf`);
       }, 'btn small primary'),
     );
@@ -513,7 +513,7 @@ async function showSignerView(v) {
     banner(v.status === 'revoked' ? 'The sender stopped this request.' : 'The document is no longer available.');
     return;
   }
-  const bytes = await icp.requests.download(await signerIdentity(), signing.link.space, signing.link.id, signing.link, signing.key, v.chunkCount, (t) => banner(t));
+  const bytes = await icp.requests.download(await signerIdentity(), signing.link.space, signing.link.id, signing.link, signing.key, v.chunkCount, v.currentHash, (t) => banner(t));
   const keep = new Map(state.fields.filter((f) => f.signer === v.you).map((f) => [`${f.page}:${f.x}:${f.y}`, f.value]));
   await app.loadPdf(bytes, `${meta.title}.pdf`, { mode: 'sign' });
   state.signers = meta.signers.map((s, i) => ({ ...s, color: app.SIGNER_COLORS[i % app.SIGNER_COLORS.length] }));
@@ -550,7 +550,7 @@ async function finishSigning() {
   const mine = v.signers[v.you];
   if (mine.state !== 'pending' || v.status !== 'open') {
     // Already signed, or closed: offer the current copy.
-    const bytes = await icp.requests.download(await signerIdentity(), signing.link.space, signing.link.id, signing.link, signing.key, v.chunkCount);
+    const bytes = await icp.requests.download(await signerIdentity(), signing.link.space, signing.link.id, signing.link, signing.key, v.chunkCount, v.currentHash);
     saveFile(bytes, `${v.details.title}.pdf`);
     return;
   }
@@ -625,6 +625,11 @@ async function finishSigning() {
           await icp.requests.unlock(identity, signing.link.space, signing.link.id, signing.link, signing.code);
         }
         const rec = await icp.requests.sign(identity, signing.link.space, signing.link.id, signing.link, signing.key, { baseVersion: fresh.version, bytes: res.bytes }, (t) => banner(t, { canSign: true }));
+        // The sender controls their own space, audit trail included. A second record in the
+        // community canister, which the sender doesn't control, keeps independent proof.
+        if (icp.sharedId && signing.link.space !== icp.sharedId) {
+          icp.attest(res.hash, fresh.originalHash, null).catch((err) => console.warn('Community record failed', err));
+        }
         const after = await icp.requests.open(identity, signing.link.space, signing.link.id, signing.link, signing.key);
         signing.view = after;
         const dl = el('button', { type: 'button', className: 'btn small', textContent: 'Download my copy' });

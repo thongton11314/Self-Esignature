@@ -21,7 +21,7 @@ it has been loaded.
 | Share from a phone | **Finish** → **Share** sends the signed PDF to Mail, WhatsApp, Drive, etc. (where the device supports it) |
 | Install as an app | It's a PWA: "Add to Home Screen" on mobile or the install icon in Chrome/Edge |
 | Sign with your own ID, on-chain (optional) | **Finish** → **Sign in with Internet Identity** (passkey, Google, Apple or Microsoft). The file's fingerprint is recorded on the Internet Computer with your ID and the time. Anyone can check it with **Verify**. See [docs/icp.md](docs/icp.md) |
-| Your own signature space (optional) | Sign in with Google, then **Set up my space**: a small canister you own and fund once (about USD 5 lasts for years, no subscription). It keeps your signature across devices and the record of what you signed. See [docs/spaces.md](docs/spaces.md) |
+| Your own signature space (optional) | Sign in with Google, then **Set up my space**: a small canister you own and fund once (about USD 1 to set up, then cents a year, so USD 5 lasts for years; no subscription). It keeps your signature across devices and the record of what you signed. See [docs/spaces.md](docs/spaces.md) |
 | Sign without a file | **Type or paste text**, **Capture your screen**, **Take a photo**, or download **Just my signature** as an image |
 
 <p><img src="docs/screenshot-desktop.png" width="560" alt="Desktop"> <img src="docs/screenshot-mobile.png" width="180" alt="Phone"></p>
@@ -55,7 +55,7 @@ Turn it on once in **Settings → Pages → Source: GitHub Actions**.
   original PDF with **pdf-lib**. Rotated pages and offset crop boxes are mapped
   correctly. Text is drawn as an image, so any language (Vietnamese, Chinese,
   Arabic…) comes out exactly as typed.
-- No server, no account, no tracking.
+- Signing on your own device needs no server, no account and no tracking.
 - Send a document for others to sign, each in their own browser, end-to-end
   encrypted, in order, with an on-chain audit trail. See
   [docs/architecture.md](docs/architecture.md).
@@ -74,8 +74,9 @@ regulation. It is **not** a certificate-based digital signature (PAdES / qualifi
 signature), which some contracts, government filings and notarised documents
 require. If you need that, check what the receiving party accepts.
 
-Signing with Internet Identity adds a tamper-proof, public record of which ID
-signed which exact file and when. It still is not tied to a verified legal
+Signing with Internet Identity adds a tamper-evident, public record of which ID
+signed which exact file and when (the canister's controller could still replace
+its code; see [docs/icp.md](docs/icp.md)). It still is not tied to a verified legal
 identity, so it remains a simple electronic signature (with a much stronger
 audit trail).
 

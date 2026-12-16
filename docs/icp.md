@@ -27,8 +27,9 @@ One public record per signature, in the `signatures` canister:
 
 The file itself, the signer's name and email, and the file name are never sent.
 Only fingerprints are, and a fingerprint cannot be turned back into the file.
-Records cannot be changed or deleted, not even by the canister's owner short of
-an upgrade that rewrites the code (which would be visible on-chain).
+No method changes or deletes a record. Whoever controls the canister could still
+replace its code or delete it (the module hash changes, which anyone can see):
+the operator for the shared log, the owner for their own space.
 
 Because the original's fingerprint is recorded too, several people signing the
 same document each get their own record, and **Verify** on the original lists
@@ -45,7 +46,8 @@ and where to verify. The PDF's keywords also carry `icp-principal:` and
   other party which ID is theirs (for example, by sending it from their email
   beforehand). The typed name and email on the certificate are still self-declared.
 - **The record is tamper-evident.** The Internet Computer runs the canister on
-  many independent nodes, so a single operator cannot fake or erase a record.
+  many independent nodes, so a single node provider cannot fake or erase a
+  record. The canister's controller can change its code; see above.
 - **Legally** this is a simple electronic signature with a strong audit trail:
   generally accepted under the US ESIGN Act / UETA. Under EU eIDAS it is
   unlikely to count as an *advanced* signature, because nothing ties the ID to a
@@ -120,7 +122,10 @@ another on GitHub Pages. To give them one ID everywhere, pick one origin as the
 app's permanent identity and let the others derive from it. The ICP-hosted copy
 is the right choice, because a canister address cannot lapse like a domain.
 
-**Decide this before real users sign.** Changing it later gives everyone new IDs.
+**Decide this before real users sign.** Changing it later gives everyone new IDs,
+and a person's own space is controlled by their ID, so they would lose it. For
+that reason the app only offers own spaces when it runs from its own canister or
+was built with `VITE_II_DERIVATION_ORIGIN`.
 
 1. On the ICP copy, list the other origins at build time:
    ```bash
@@ -156,8 +161,8 @@ See [`backend/signatures.did`](../backend/signatures.did). In short:
 
 - `attest(documentHash, originalHash?)`: records a signature by the caller.
   Refuses anonymous callers and anything but 32-byte hashes. Signing the same
-  file twice returns the first record. In the shared log, one ID can write 30 records an hour, so
-  nobody can cheaply flood the log. A space owned by one person (`claim()`) has no limit
+  file twice returns the first record. In the shared log, one ID can write 30 records a day, and
+  everyone together 20,000 a day, so nobody can cheaply flood the log. A space owned by one person (`claim()`) has no limit
   and accepts only its owner. See [spaces.md](spaces.md) for the space methods.
 - `findByHash(hash, offset, limit)`: every record naming this signed file or
   this original.
