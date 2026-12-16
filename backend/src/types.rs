@@ -128,12 +128,26 @@ pub struct LinkAuth {
     pub secret: Vec<u8>,
 }
 
+/// An access code on a signing link. The canister keeps the document key
+/// wrapped under a key derived from the link secret and the code, and hands it
+/// out only to someone who proves they know the code (5 tries).
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct CodeLock {
+    /// SHA-256 over the link secret and the code (domain-separated).
+    pub verifier: Vec<u8>,
+    /// The document key, AES-GCM encrypted under a key from the secret and the code.
+    #[serde(rename = "wrappedKey")]
+    pub wrapped_key: Vec<u8>,
+}
+
 #[derive(CandidType, Deserialize, Clone, Debug)]
 pub struct NewSigner {
     pub order: Nat,
     #[serde(rename = "secretHash")]
     pub secret_hash: Vec<u8>,
     pub expected: Option<Principal>,
+    /// Optional access code (see `CodeLock`).
+    pub code: Option<CodeLock>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug)]
@@ -186,6 +200,12 @@ pub struct SlotView {
     #[serde(rename = "boundTo")]
     pub bound_to: Option<Principal>,
     pub opened: bool,
+    /// The link needs an access code.
+    #[serde(rename = "hasCode")]
+    pub has_code: bool,
+    /// Too many wrong codes: the sender must make a new link.
+    #[serde(rename = "codeLocked")]
+    pub code_locked: bool,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug)]
@@ -262,6 +282,13 @@ pub enum RequestError {
     },
     #[serde(rename = "invalid")]
     Invalid(String),
+    #[serde(rename = "wrongCode")]
+    WrongCode {
+        #[serde(rename = "attemptsLeft")]
+        attempts_left: Nat,
+    },
+    #[serde(rename = "codeLocked")]
+    CodeLocked,
 }
 
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,6 +315,10 @@ pub enum EventKind {
     Extended,
     #[serde(rename = "documentDeleted")]
     DocumentDeleted,
+    #[serde(rename = "wrongCode")]
+    WrongCode,
+    #[serde(rename = "unlocked")]
+    Unlocked,
 }
 
 /// One audit-trail entry, time-stamped by the Internet Computer.

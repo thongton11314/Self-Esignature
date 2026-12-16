@@ -19,6 +19,15 @@ type CallCost = record {
   totalInstructions : nat;
 };
 type ClaimError = variant { alreadyOwned : principal; notController };
+// An access code on a signing link. The canister keeps the document key
+// wrapped under a key derived from the link secret and the code, and hands it
+// out only to someone who proves they know the code (5 tries).
+type CodeLock = record {
+  // SHA-256 over the link secret and the code (domain-separated).
+  verifier : blob;
+  // The document key, AES-GCM encrypted under a key from the secret and the code.
+  wrappedKey : blob;
+};
 // One audit-trail entry, time-stamped by the Internet Computer.
 type Event = record {
   at : int;
@@ -29,12 +38,14 @@ type Event = record {
   version : nat;
 };
 type EventKind = variant {
+  wrongCode;
   created;
   revoked;
   opened;
   sent;
   completed;
   linkReplaced;
+  unlocked;
   signed;
   declined;
   documentDeleted;
@@ -71,6 +82,8 @@ type NewRequest = record {
 type NewSigner = record {
   order : nat;
   expected : opt principal;
+  // Optional access code (see `CodeLock`).
+  code : opt CodeLock;
   secretHash : blob;
 };
 type ProfileError = variant {
@@ -85,7 +98,9 @@ type RegisterError = variant {
 };
 type RequestError = variant {
   incomplete : record { missing : nat };
+  wrongCode : record { attemptsLeft : nat };
   closed;
+  codeLocked;
   expired;
   wrongSigner;
   invalid : text;
@@ -158,6 +173,10 @@ type SlotStateView = variant { pending; signed; declined };
 type SlotView = record {
   at : opt int;
   by : opt principal;
+  // The link needs an access code.
+  hasCode : bool;
+  // Too many wrong codes: the sender must make a new link.
+  codeLocked : bool;
   opened : bool;
   order : nat;
   hash : opt blob;
@@ -218,7 +237,7 @@ service : {
   // The space must name the caller as its owner.
   registerSpace : (principal) -> (Res_7);
   // Replaces one signer's link; the old one stops working at once.
-  replaceLink : (nat, nat, blob) -> (Res_4);
+  replaceLink : (nat, nat, blob, opt CodeLock) -> (Res_4);
   // Stops a request: links stop working and the encrypted document is deleted.
   // The audit trail stays.
   revokeRequest : (nat) -> (Res_4);
@@ -231,5 +250,8 @@ service : {
   signRequest : (nat, LinkAuth, nat, blob) -> (Res_9);
   spaceOf : (principal) -> (opt principal) query;
   stats : () -> (Stats) query;
+  // Hands out the wrapped document key to someone who knows the link's access
+  // code. After 5 wrong codes the link locks until the sender replaces it.
+  unlockKey : (nat, LinkAuth, blob) -> (Res_5);
   whoami : () -> (principal) query;
 }

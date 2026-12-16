@@ -210,6 +210,31 @@ await check('the free community canister takes requests from anyone signed in, w
   assert.ok((await (await req.actor(null, shared)).balance()) > 0n, 'the balance is public');
 });
 
+await check('an access code keeps a leaked link from opening the document', async () => {
+  const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1, code: '482913' }, { order: 2 }] });
+  const url = signLink(base, { space, id: r.id, slot: 0, secret: r.links[0].secret, key: null });
+  assert.ok(url.endsWith('/~'), 'no key in a coded link');
+  const l = parseLink(new URL(url).hash);
+  assert.equal(l.needsCode, true);
+  const v = await (await req.actor(null, space)).openRequest(r.id, [{ slot: 0n, secret: l.secret }]);
+  assert.equal(v.ok.signers[0].hasCode, true);
+  await assert.rejects(req.unlock(mallory, space, r.id, l, '000000'), (e) => e.code === 'wrongCode' && /4 tries/.test(e.message));
+  const key = await req.unlock(bob, space, r.id, l, '48 29 13');
+  assert.deepEqual(key, r.key, 'the right code gives the document key');
+  const opened = await req.recordOpen(bob, space, r.id, l, key);
+  assert.equal(opened.details.title, 'Lease');
+  // Five wrong codes lock the link; a new link (and code) from the sender unlocks.
+  const r2 = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1, code: '111111' }] });
+  const l2 = { slot: 0, secret: r2.links[0].secret };
+  for (let i = 0; i < 5; i++) await assert.rejects(req.unlock(null, space, r2.id, l2, String(200000 + i)), code('wrongCode'));
+  await assert.rejects(req.unlock(null, space, r2.id, l2, '111111'), code('codeLocked'));
+  const fresh = await req.replaceLink(alice, space, r2.id, 0, { key: r2.key, code: '222222' });
+  assert.deepEqual(await req.unlock(null, space, r2.id, fresh, '222222'), r2.key);
+  const kinds = (await req.audit(alice, space, r2.id)).map((e) => e.kind);
+  assert.equal(kinds.filter((k) => k === 'wrongCode').length, 5);
+  assert.ok(kinds.includes('unlocked'));
+});
+
 await check('each link has a write budget', async () => {
   const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1 }] });
   const l = { slot: 0, secret: r.links[0].secret };

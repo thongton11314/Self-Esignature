@@ -53,6 +53,34 @@ export async function decrypt(rawKey, data) {
     throw new Error('This link cannot open the document. It may be incomplete: copy the whole link and try again.');
   }
 }
+// Access codes. The canister keeps the document key wrapped under a key made
+// from the link secret and the code, and only hands it out for the right code
+// (5 tries). Node providers see the verifier and the wrapped key, but without
+// the link secret they can't guess the code; someone holding a leaked link
+// gets 5 guesses at a 6-digit code.
+const te = new TextEncoder();
+const normCode = (code) => String(code).replace(/\s+/g, '').toUpperCase();
+const mix = (tag, secret, code) => {
+  const t = te.encode(tag);
+  const c = te.encode(normCode(code));
+  const out = new Uint8Array(t.length + secret.length + c.length);
+  out.set(t);
+  out.set(secret, t.length);
+  out.set(c, t.length + secret.length);
+  return sha256(out);
+};
+export const codeVerifier = (secret, code) => mix('self-esign/code-verifier/v1:', secret, code);
+const codeKek = (secret, code) => mix('self-esign/code-kek/v1:', secret, code);
+/** A random 6-digit access code. */
+export function newCode() {
+  const n = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(n);
+  return String(n[0] % 1_000_000).padStart(6, '0');
+}
+async function codeLock(secret, code, key) {
+  return { verifier: await codeVerifier(secret, code), wrappedKey: await encrypt(await codeKek(secret, code), key) };
+}
+
 const encryptJson = async (key, value) => encrypt(key, new TextEncoder().encode(JSON.stringify(value)));
 const decryptJson = async (key, data) => JSON.parse(new TextDecoder().decode(await decrypt(key, data)));
 
@@ -62,7 +90,8 @@ const decryptJson = async (key, data) => JSON.parse(new TextDecoder().decode(awa
  * The owner's own link uses `owner` instead of the slot and secret.
  */
 export function signLink(base, { space, id, slot, secret, key }) {
-  return `${base}#sign/${space}/${id}/${slot}/${b64url(secret)}/${b64url(key)}`;
+  // With an access code the key is not in the link at all: '~' marks that.
+  return `${base}#sign/${space}/${id}/${slot}/${b64url(secret)}/${key ? b64url(key) : '~'}`;
 }
 export function ownerLink(base, { space, id, key }) {
   return `${base}#request/${space}/${id}/${b64url(key)}`;
@@ -72,7 +101,8 @@ export function parseLink(hash) {
   const p = hash.replace(/^#/, '').split('/');
   try {
     if (p[0] === 'sign' && p.length === 6) {
-      return { role: 'signer', space: p[1], id: BigInt(p[2]), slot: Number(p[3]), secret: fromB64url(p[4]), key: fromB64url(p[5]) };
+      const key = p[5] === '~' ? null : fromB64url(p[5]);
+      return { role: 'signer', space: p[1], id: BigInt(p[2]), slot: Number(p[3]), secret: fromB64url(p[4]), key, needsCode: !key };
     }
     if (p[0] === 'request' && p.length === 4) {
       return { role: 'owner', space: p[1], id: BigInt(p[2]), key: fromB64url(p[3]) };
@@ -100,6 +130,8 @@ export function requestError(e) {
     tooLarge: `Too large: the limit is ${Math.round(Number(v?.maxBytes ?? 0) / 1_048_576)} MB.`,
     rateLimited: `Too many actions on this link. Try again in ${Math.ceil(Number(v?.retryAfterSeconds ?? 60) / 60)} min.`,
     invalid: `Refused: ${v}`,
+    wrongCode: `That access code is wrong. ${v?.attemptsLeft} tries left.`,
+    codeLocked: 'Too many wrong access codes. Ask the sender for a new link.',
   }[k];
   const err = new Error(msg || `Refused: ${k}`);
   err.code = k;
@@ -135,6 +167,8 @@ export function toView(v) {
       hash: s.hash.length ? bytesToHex(s.hash[0]) : null,
       boundTo: s.boundTo.length ? s.boundTo[0].toText() : null,
       opened: s.opened,
+      hasCode: s.hasCode,
+      codeLocked: s.codeLocked,
     })),
     you: v.you.length ? Number(v.you[0]) : null,
     yourTurn: v.yourTurn,
@@ -189,7 +223,8 @@ export class Requests {
    * @param {object} o
    * @param {Uint8Array} o.bytes the PDF as it should be signed
    * @param {object} o.meta title, signer names and field layout (encrypted too)
-   * @param {{order:number, expected?:import('@icp-sdk/core/principal').Principal}[]} o.signers
+   * @param {{order:number, expected?:import('@icp-sdk/core/principal').Principal, code?:string}[]} o.signers
+   *   code: an access code the signer needs besides the link; the key then stays out of their link
    * @param {number} o.days how long the links work
    */
   async create(identity, space, { bytes, meta, signers, days = 14 }, progress = () => {}) {
@@ -205,7 +240,14 @@ export class Requests {
         chunkCount: BigInt(chunkCount),
         meta: await encryptJson(key, meta),
         expiresAt: BigInt(Date.now()) * 1_000_000n + BigInt(days) * NS_PER_DAY,
-        signers: await Promise.all(signers.map(async (s, i) => ({ order: BigInt(s.order), secretHash: await sha256(secrets[i]), expected: opt(s.expected) }))),
+        signers: await Promise.all(
+          signers.map(async (s, i) => ({
+            order: BigInt(s.order),
+            secretHash: await sha256(secrets[i]),
+            expected: opt(s.expected),
+            code: s.code ? [await codeLock(secrets[i], s.code, key)] : [],
+          })),
+        ),
       }),
     );
     let done = 0;
@@ -214,7 +256,7 @@ export class Requests {
       progress(`Uploading the encrypted document… ${Math.round((++done / chunkCount) * 100)}%`);
     });
     const view = toView(unwrap(await a.sendRequest(id)));
-    return { id, key, view, links: secrets.map((secret, slot) => ({ slot, secret })) };
+    return { id, key, view, links: secrets.map((secret, slot) => ({ slot, secret, code: signers[slot].code || null })) };
   }
 
   /** The request as the owner (link null) or a signer sees it, with its details decrypted. Free (query). */
@@ -222,6 +264,13 @@ export class Requests {
     const view = toView(unwrap(await (await this.actor(identity, space)).openRequest(BigInt(id), auth(link))));
     view.details = await decryptJson(key, view.meta);
     return view;
+  }
+
+  /** Gets the document key for a link that needs an access code. */
+  async unlock(identity, space, id, link, code) {
+    const a = await this.actor(identity, space);
+    const wrapped = unwrap(await a.unlockKey(BigInt(id), auth(link)[0], await codeVerifier(link.secret, code)));
+    return decrypt(await codeKek(link.secret, code), wrapped);
   }
 
   /** Logs that the signer opened the link and binds it to them if signed in. */
@@ -302,10 +351,11 @@ export class Requests {
   }
 
   /** Issues a new link for one signer; the old one stops working. */
-  async replaceLink(identity, space, id, slot) {
+  async replaceLink(identity, space, id, slot, { key = null, code = null } = {}) {
     const secret = randomBytes(24);
-    unwrap(await (await this.actor(identity, space)).replaceLink(BigInt(id), BigInt(slot), await sha256(secret)));
-    return { slot, secret };
+    const lock = code ? [await codeLock(secret, code, key)] : [];
+    unwrap(await (await this.actor(identity, space)).replaceLink(BigInt(id), BigInt(slot), await sha256(secret), lock));
+    return { slot, secret, code };
   }
 
   async extend(identity, space, id, days) {

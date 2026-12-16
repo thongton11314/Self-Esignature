@@ -33,6 +33,8 @@ export const idlFactory = ({ IDL }) => {
     hash: IDL.Opt(IDL.Vec(IDL.Nat8)),
     boundTo: IDL.Opt(IDL.Principal),
     opened: IDL.Bool,
+    hasCode: IDL.Bool,
+    codeLocked: IDL.Bool,
   });
   const RequestView = IDL.Record({
     id: IDL.Nat,
@@ -74,6 +76,8 @@ export const idlFactory = ({ IDL }) => {
     tooLarge: IDL.Record({ maxBytes: IDL.Nat }),
     rateLimited: IDL.Record({ retryAfterSeconds: IDL.Nat }),
     invalid: IDL.Text,
+    wrongCode: IDL.Record({ attemptsLeft: IDL.Nat }),
+    codeLocked: IDL.Null,
   });
   const EventKind = IDL.Variant({
     created: IDL.Null,
@@ -87,6 +91,8 @@ export const idlFactory = ({ IDL }) => {
     linkReplaced: IDL.Null,
     extended: IDL.Null,
     documentDeleted: IDL.Null,
+    wrongCode: IDL.Null,
+    unlocked: IDL.Null,
   });
   const Event = IDL.Record({
     at: IDL.Int,
@@ -96,13 +102,14 @@ export const idlFactory = ({ IDL }) => {
     hash: IDL.Opt(IDL.Vec(IDL.Nat8)),
     version: IDL.Nat,
   });
+  const CodeLock = IDL.Record({ verifier: IDL.Vec(IDL.Nat8), wrappedKey: IDL.Vec(IDL.Nat8) });
   const NewRequest = IDL.Record({
     originalHash: IDL.Vec(IDL.Nat8),
     size: IDL.Nat,
     chunkCount: IDL.Nat,
     meta: IDL.Vec(IDL.Nat8),
     expiresAt: IDL.Int,
-    signers: IDL.Vec(IDL.Record({ order: IDL.Nat, secretHash: IDL.Vec(IDL.Nat8), expected: IDL.Opt(IDL.Principal) })),
+    signers: IDL.Vec(IDL.Record({ order: IDL.Nat, secretHash: IDL.Vec(IDL.Nat8), expected: IDL.Opt(IDL.Principal), code: IDL.Opt(CodeLock) })),
   });
   const CallCost = IDL.Record({ method: IDL.Text, calls: IDL.Nat, totalInstructions: IDL.Nat, maxInstructions: IDL.Nat });
   const R = (ok) => IDL.Variant({ ok, err: RequestError });
@@ -111,7 +118,8 @@ export const idlFactory = ({ IDL }) => {
     putChunk: IDL.Func([IDL.Nat, IDL.Opt(LinkAuth), IDL.Nat, IDL.Nat, IDL.Vec(IDL.Nat8)], [R(IDL.Null)], []),
     sendRequest: IDL.Func([IDL.Nat], [R(RequestView)], []),
     revokeRequest: IDL.Func([IDL.Nat], [R(IDL.Null)], []),
-    replaceLink: IDL.Func([IDL.Nat, IDL.Nat, IDL.Vec(IDL.Nat8)], [R(IDL.Null)], []),
+    replaceLink: IDL.Func([IDL.Nat, IDL.Nat, IDL.Vec(IDL.Nat8), IDL.Opt(CodeLock)], [R(IDL.Null)], []),
+    unlockKey: IDL.Func([IDL.Nat, LinkAuth, IDL.Vec(IDL.Nat8)], [R(IDL.Vec(IDL.Nat8))], []),
     extendRequest: IDL.Func([IDL.Nat, IDL.Int], [R(IDL.Null)], []),
     deleteDocument: IDL.Func([IDL.Nat], [R(IDL.Null)], []),
     listRequests: IDL.Func([IDL.Nat, IDL.Nat], [IDL.Vec(RequestSummary)], ['query']),

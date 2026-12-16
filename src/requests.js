@@ -2,7 +2,7 @@
 // Loaded only when the Internet Computer features are configured.
 import { $, $$, toast, store } from './util.js';
 import { buildSignedPdf } from './pdf.js';
-import { parseLink, signLink, ownerLink, b64url, fromB64url } from './icp/requests.js';
+import { parseLink, signLink, ownerLink, b64url, fromB64url, newCode } from './icp/requests.js';
 import { remind, canWebhook } from './reminders.js';
 
 let icp;
@@ -129,6 +129,7 @@ function openSend() {
         Object.assign(el('input', { className: 'input', type: 'email', value: s.email, placeholder: 'Email (optional, for sending the link)' }), {
           oninput: (e) => (s.email = e.target.value.trim()),
         }),
+        codeField(s),
       ),
     ),
   );
@@ -164,10 +165,10 @@ async function send() {
       const r = await icp.requests.create(
         await icp.identity(),
         space,
-        { bytes: state.bytes, meta, signers: meta.signers.map((s) => ({ order: s.order })), days: Number($('#sendDays').value) },
+        { bytes: state.bytes, meta, signers: meta.signers.map((s, i) => ({ order: s.order, code: state.signers[i].code || null })), days: Number($('#sendDays').value) },
         progress,
       );
-      remember(space, r.id, { key: b64url(r.key), title, links: r.links.map((l) => ({ slot: l.slot, secret: b64url(l.secret) })) });
+      remember(space, r.id, { key: b64url(r.key), title, links: r.links.map((l) => ({ slot: l.slot, secret: b64url(l.secret), code: l.code })) });
       store.set('lastSigner', null);
       progress(space === icp.sharedId ? 'Sent. The document is stored encrypted in the free community canister.' : `Sent. The document is stored encrypted in your space ${space}.`);
       showLinks(space, r.id, r.key, meta, r.links);
@@ -179,9 +180,26 @@ async function send() {
   });
 }
 
+/** Per-signer access code: on by default, a fresh 6-digit code the sender can change. */
+function codeField(s) {
+  if (s.code === undefined) s.code = newCode();
+  const input = el('input', { className: 'input code-input', value: s.code || '', inputMode: 'numeric', maxLength: 12, ariaLabel: 'Access code' });
+  const box = el('input', { type: 'checkbox', checked: !!s.code });
+  const sync = () => {
+    input.disabled = !box.checked;
+    s.code = box.checked ? input.value.replace(/\s+/g, '') || newCode() : null;
+    if (box.checked) input.value = s.code;
+  };
+  box.onchange = sync;
+  input.onchange = sync;
+  sync();
+  return el('label', { className: 'code-field', title: 'The signer needs this code as well as the link. Tell it to them by phone or text, not in the same email.' }, box, ' Access code ', input);
+}
+
 function linkRow(space, id, key, meta, l, { reminder = false } = {}) {
   const s = meta.signers[l.slot];
-  const url = signLink(base(), { space, id, slot: l.slot, secret: l.secret, key });
+  // With an access code the key stays out of the link; the canister releases it for the right code.
+  const url = signLink(base(), { space, id, slot: l.slot, secret: l.secret, key: l.code ? null : key });
   const copy = el('button', { type: 'button', className: 'btn small', textContent: 'Copy link' });
   copy.onclick = async () => {
     await navigator.clipboard?.writeText(url);
@@ -196,7 +214,8 @@ function linkRow(space, id, key, meta, l, { reminder = false } = {}) {
       toast(err.message, 5000);
     }
   };
-  return el('div', { className: 'link-row' }, el('b', { textContent: `${meta.signers[l.slot].order}. ${s.name}` }), el('code', { textContent: `${url.slice(0, 48)}…` }), copy, mail);
+  const code = l.code ? el('span', { className: 'code-chip', title: 'Tell them this code by phone or text, not with the link.', textContent: `Code ${l.code}` }) : null;
+  return el('div', { className: 'link-row' }, el('b', { textContent: `${meta.signers[l.slot].order}. ${s.name}` }), el('code', { textContent: `${url.slice(0, 48)}…` }), code, copy, mail);
 }
 
 function showLinks(space, id, key, meta, links) {
@@ -292,15 +311,16 @@ async function showRequest(space, id, key) {
     const m = meta.signers[s.slot];
     const state =
       s.state === 'signed' ? `✔ Signed ${s.at.toLocaleString()}` : s.state === 'declined' ? `✖ Declined ${s.at.toLocaleString()}` : s.opened ? 'Opened, not signed yet' : 'Not opened yet';
-    const secret = saved.links?.find((l) => l.slot === s.slot)?.secret;
+    const savedLink = saved.links?.find((l) => l.slot === s.slot);
     const actions = [];
+    if (s.codeLocked) actions.push(el('div', { className: 'warn small', textContent: 'Locked after 5 wrong access codes. Make a new link.' }));
     if (v.status === 'open' && s.state === 'pending') {
-      if (secret) actions.push(linkRow(space, id, key, meta, { slot: s.slot, secret: fromB64url(secret) }, { reminder: true }));
+      if (savedLink) actions.push(linkRow(space, id, key, meta, { slot: s.slot, secret: fromB64url(savedLink.secret), code: savedLink.code }, { reminder: true }));
       actions.push(
         act('New link', async () => {
           if (!confirm(`Make a new link for ${m.name}? Their current link stops working.`)) return;
-          const l = await icp.requests.replaceLink(identity, space, id, s.slot);
-          remember(space, id, { links: [...(saved.links || []).filter((x) => x.slot !== s.slot), { slot: s.slot, secret: b64url(l.secret) }] });
+          const l = await icp.requests.replaceLink(identity, space, id, s.slot, { key, code: s.hasCode ? newCode() : null });
+          remember(space, id, { links: [...(saved.links || []).filter((x) => x.slot !== s.slot), { slot: s.slot, secret: b64url(l.secret), code: l.code }] });
           toast(`New link ready for ${m.name}.`);
           showRequest(space, id, key);
         }),
@@ -369,6 +389,8 @@ const KIND = {
   completed: 'Completed: everyone signed',
   revoked: 'Request stopped by the sender',
   linkReplaced: 'Link replaced by the sender',
+  wrongCode: 'Entered a wrong access code',
+  unlocked: 'Entered the right access code',
   extended: 'Deadline extended',
   documentDeleted: 'Encrypted document deleted by the sender',
 };
@@ -400,7 +422,7 @@ async function showAudit(space, id, link, meta, identity) {
 }
 
 // ========================================================== signer: sign it
-const signing = { link: null, view: null, key: null };
+const signing = { link: null, view: null, key: null, code: null };
 
 function banner(text, { canSign = false, done = false } = {}) {
   $('#signBanner').hidden = false;
@@ -415,14 +437,43 @@ async function signerIdentity() {
   return icp.principal() ? icp.identity() : null;
 }
 
+/** A link with an access code: ask for it, then get the key from the canister. */
+function askCode(link, note = '') {
+  const input = el('input', { className: 'input code-input', inputMode: 'numeric', autocomplete: 'one-time-code', placeholder: '6-digit code', maxLength: 12 });
+  const go = el('button', { type: 'button', className: 'btn small primary', textContent: 'Open document' });
+  const submit = async () => {
+    if (!input.value.trim()) return input.focus();
+    go.disabled = true;
+    try {
+      signing.key = await icp.requests.unlock(await signerIdentity(), link.space, link.id, link, input.value);
+      signing.code = input.value;
+      await openSignLink(link);
+    } catch (err) {
+      go.disabled = false;
+      if (['wrongCode', 'codeLocked'].includes(err.code)) askCode(link, err.message);
+      else banner(err.message || String(err));
+    }
+  };
+  go.onclick = submit;
+  input.onkeydown = (e) => e.key === 'Enter' && submit();
+  banner([
+    el('b', { textContent: 'This document is protected with an access code. ' }),
+    'The sender gave it to you separately, for example by phone or text. ',
+    note ? el('span', { className: 'warn-inline', textContent: note }) : null,
+    el('div', { className: 'code-ask' }, input, go),
+  ].filter(Boolean));
+  setTimeout(() => input.focus(), 50);
+}
+
 async function openSignLink(link) {
   signing.link = link;
-  signing.key = link.key;
+  if (link.key) signing.key = link.key;
   $('#empty').hidden = true;
+  if (!signing.key) return askCode(link);
   banner('Opening the document… It is decrypted on this device only.');
   try {
     const identity = await signerIdentity();
-    const v = await icp.requests.recordOpen(identity, link.space, link.id, link, link.key);
+    const v = await icp.requests.recordOpen(identity, link.space, link.id, link, signing.key);
     await showSignerView(v);
   } catch (err) {
     console.error(err);
@@ -545,6 +596,10 @@ async function finishSigning() {
           icp: { principal: icp.principal(), canisterId: signing.link.space, verifyUrl: app.verifyUrl() },
           requestCertificate,
         });
+        // A coded link is bound to the signer by the code, once they are signed in.
+        if (signing.link.needsCode && fresh.signers.find((s) => s.slot === fresh.you)?.boundTo !== icp.principal()) {
+          await icp.requests.unlock(identity, signing.link.space, signing.link.id, signing.link, signing.code);
+        }
         const rec = await icp.requests.sign(identity, signing.link.space, signing.link.id, signing.link, signing.key, { baseVersion: fresh.version, bytes: res.bytes }, (t) => banner(t, { canSign: true }));
         const after = await icp.requests.open(identity, signing.link.space, signing.link.id, signing.link, signing.key);
         signing.view = after;

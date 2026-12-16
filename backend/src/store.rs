@@ -94,6 +94,9 @@ pub struct Slot {
     pub opened: bool,
     pub last_view_logged: u64,
     pub staged: Option<Staged>,
+    /// Access code: (verifier, wrapped document key). Optional so older records still decode.
+    pub code: Option<(Vec<u8>, Vec<u8>)>,
+    pub wrong_codes: Option<u32>,
 }
 
 /// A request without its document, details and trail (those have their own maps).

@@ -383,9 +383,10 @@ fn inspect() {
         // A space only takes requests from its owner; the community canister from anyone signed in.
         "createRequest" => !anon && (own.is_none() || is_owner) && size <= 80_000,
         "putChunk" => size <= 1_049_000,
-        "sendRequest" | "revokeRequest" | "replaceLink" | "extendRequest" | "deleteDocument" => !anon && size <= 256,
+        "sendRequest" | "revokeRequest" | "extendRequest" | "deleteDocument" => !anon && size <= 256,
+        "replaceLink" => !anon && size <= 512,
         // Opening a link works before signing in; signing and declining need an ID.
-        "recordOpen" => size <= 256,
+        "recordOpen" | "unlockKey" => size <= 512,
         "signRequest" | "declineRequest" => !anon && size <= 256,
         _ => false, // queries are not accepted as update calls
     };

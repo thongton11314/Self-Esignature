@@ -29,6 +29,8 @@ pub const MAX_TTL_NS: u64 = 366 * DAY_NS;
 pub const FREE_MAX_TTL_NS: u64 = 31 * DAY_NS;
 /// Writes one signing link may make per hour (opening, uploading, signing).
 pub const LINK_CALLS: u32 = 120;
+/// Wrong access codes allowed per link before it locks.
+pub const CODE_TRIES: u32 = 5;
 const LINK_WINDOW_NS: u64 = 3_600_000_000_000;
 /// A repeat view is logged at most this often per link.
 const VIEW_GAP_NS: u64 = 600_000_000_000;
@@ -161,8 +163,18 @@ fn readable(caller: Principal, id: u64, link: &Option<LinkAuth>, t: u64) -> R<(R
     }
 }
 
+#[derive(PartialEq, Clone, Copy)]
+enum Act {
+    Open,
+    Unlock,
+    Sign,
+}
+
 /// A signer's link, checked for writing: open request, valid link, within budget.
-fn writable(caller: Principal, id: u64, link: &LinkAuth, t: u64) -> R<(Request, usize)> {
+/// The first signed-in ID to use a link is bound to it. A link with an access
+/// code is only bound by entering the right code, so someone holding a leaked
+/// link can't take it over.
+fn writable(caller: Principal, id: u64, link: &LinkAuth, t: u64, act: Act) -> R<(Request, usize)> {
     let mut r = load(id)?;
     let i = slot_for(&r, link)?;
     match effective(&r, t) {
@@ -171,7 +183,14 @@ fn writable(caller: Principal, id: u64, link: &LinkAuth, t: u64) -> R<(Request, 
         _ => return Err(RequestError::Closed),
     }
     take_link_call(id, i, t)?;
-    if !bind(&mut r.slots[i], caller) {
+    let s = &mut r.slots[i];
+    if s.code.is_some() {
+        match s.bound_to {
+            Some(p) if p != caller => return Err(RequestError::WrongSigner),
+            None if act == Act::Sign => return Err(invalid("unlock this link with its access code while signed in")),
+            _ => {}
+        }
+    } else if !bind(s, caller) {
         return Err(RequestError::WrongSigner);
     }
     Ok((r, i))
@@ -190,7 +209,18 @@ fn slot_view(i: usize, s: &Slot) -> SlotView {
         SlotState::Signed { at, by, hash } => (SlotStateView::Signed, Some(int(*at)), Some(*by), Some(hash.clone())),
         SlotState::Declined { at } => (SlotStateView::Declined, Some(int(*at)), None, None),
     };
-    SlotView { slot: nat(i as u64), order: nat(s.order), state, at, by, hash, bound_to: s.bound_to, opened: s.opened }
+    SlotView {
+        slot: nat(i as u64),
+        order: nat(s.order),
+        state,
+        at,
+        by,
+        hash,
+        bound_to: s.bound_to,
+        opened: s.opened,
+        has_code: s.code.is_some(),
+        code_locked: s.wrong_codes.unwrap_or(0) >= CODE_TRIES,
+    }
 }
 
 fn view(r: &Request, you: Option<usize>, t: u64) -> RequestView {
@@ -257,6 +287,9 @@ fn create_request(req: NewRequest) -> Res<Nat, RequestError> {
         if req.signers.iter().any(|s| !valid_hash(&s.secret_hash)) {
             return Err(invalid("secretHash must be a 32-byte SHA-256 digest"));
         }
+        if req.signers.iter().any(|s| s.code.as_ref().is_some_and(|c| !valid_code(c))) {
+            return Err(invalid("an access code needs a 32-byte verifier and a wrapped key of at most 128 bytes"));
+        }
         if community {
             if let Some(wait) = take_free(caller, false) {
                 return Err(RequestError::RateLimited { retry_after_seconds: nat(wait) });
@@ -290,6 +323,8 @@ fn create_request(req: NewRequest) -> Res<Nat, RequestError> {
                     opened: false,
                     last_view_logged: 0,
                     staged: None,
+                    code: s.code.map(|c| (c.verifier, c.wrapped_key)),
+                    wrong_codes: None,
                 })
                 .collect(),
         };
@@ -330,7 +365,7 @@ fn put_chunk(id: Nat, link: Option<LinkAuth>, index: Nat, total: Nat, data: Byte
                 Ok(())
             }
             Some(l) => {
-                let (mut r, i) = writable(caller, id, &l, t)?;
+                let (mut r, i) = writable(caller, id, &l, t, Act::Sign)?;
                 let cap = if is_community() { FREE_MAX_DOC_BYTES } else { MAX_DOC_BYTES };
                 let max_bytes = cap.min((2 * r.size).max(r.size + 4 * CHUNK_BYTES));
                 if caller == Principal::anonymous() {
@@ -420,7 +455,7 @@ fn revoke_request(id: Nat) -> Res<(), RequestError> {
 
 /// Replaces one signer's link; the old one stops working at once.
 #[update(name = "replaceLink")]
-fn replace_link(id: Nat, slot: Nat, secret_hash: Vec<u8>) -> Res<(), RequestError> {
+fn replace_link(id: Nat, slot: Nat, secret_hash: Vec<u8>, code: Option<CodeLock>) -> Res<(), RequestError> {
     let res = (|| {
         let caller = msg_caller();
         let mut r = own(caller, u(&id))?;
@@ -437,6 +472,9 @@ fn replace_link(id: Nat, slot: Nat, secret_hash: Vec<u8>) -> Res<(), RequestErro
         if is_signed(&r.slots[i]) {
             return Err(RequestError::AlreadySigned);
         }
+        if code.as_ref().is_some_and(|c| !valid_code(c)) {
+            return Err(invalid("an access code needs a 32-byte verifier and a wrapped key of at most 128 bytes"));
+        }
         if let Some(st) = r.slots[i].staged.take() {
             delete_chunks(r.id, st.gen);
         }
@@ -444,6 +482,8 @@ fn replace_link(id: Nat, slot: Nat, secret_hash: Vec<u8>) -> Res<(), RequestErro
         s.secret_hash = secret_hash;
         s.bound_to = None;
         s.state = SlotState::Pending;
+        s.code = code.map(|c| (c.verifier, c.wrapped_key));
+        s.wrong_codes = None;
         LINK_BUDGET.with(|b| b.borrow_mut().remove(&(r.id, i as u32)));
         log(&mut r, now(), EventKind::LinkReplaced, Some(i as u32), Some(caller), None);
         save(&r);
@@ -586,6 +626,48 @@ fn audit_trail(id: Nat, link: Option<LinkAuth>) -> Res<Vec<Event>, RequestError>
 
 // ------------------------------------------------------------------ signers
 
+fn valid_code(c: &CodeLock) -> bool {
+    valid_hash(&c.verifier) && !c.wrapped_key.is_empty() && c.wrapped_key.len() <= 128
+}
+
+/// Hands out the wrapped document key to someone who knows the link's access
+/// code. After 5 wrong codes the link locks until the sender replaces it.
+#[update(name = "unlockKey")]
+fn unlock_key(id: Nat, link: LinkAuth, verifier: Vec<u8>) -> Res<ByteBuf, RequestError> {
+    let res = (|| {
+        let caller = msg_caller();
+        let t = now();
+        let (mut r, i) = writable(caller, u(&id), &link, t, Act::Unlock)?;
+        let by = (caller != Principal::anonymous()).then_some(caller);
+        let s = &mut r.slots[i];
+        let Some((expected, wrapped)) = s.code.clone() else {
+            save(&r);
+            return Err(invalid("this link has no access code"));
+        };
+        let wrong = s.wrong_codes.unwrap_or(0);
+        if wrong >= CODE_TRIES {
+            save(&r);
+            return Err(RequestError::CodeLocked);
+        }
+        if verifier != expected {
+            s.wrong_codes = Some(wrong + 1);
+            log(&mut r, t, EventKind::WrongCode, Some(i as u32), by, None);
+            save(&r);
+            return Err(RequestError::WrongCode { attempts_left: nat((CODE_TRIES - wrong - 1) as u64) });
+        }
+        s.wrong_codes = None;
+        if !bind(s, caller) {
+            save(&r);
+            return Err(RequestError::WrongSigner);
+        }
+        log(&mut r, t, EventKind::Unlocked, Some(i as u32), by, None);
+        save(&r);
+        Ok(ByteBuf::from(wrapped))
+    })();
+    meter("unlockKey");
+    res.into()
+}
+
 /// Logs that a signer opened their link. The first signed-in ID to open it is
 /// bound to it. Repeat views are logged at most every 10 minutes.
 #[update(name = "recordOpen")]
@@ -593,7 +675,7 @@ fn record_open(id: Nat, link: LinkAuth) -> Res<RequestView, RequestError> {
     let res = (|| {
         let caller = msg_caller();
         let t = now();
-        let (mut r, i) = writable(caller, u(&id), &link, t)?;
+        let (mut r, i) = writable(caller, u(&id), &link, t, Act::Open)?;
         let by = (caller != Principal::anonymous()).then_some(caller);
         let h = Some(r.current_hash.clone());
         if !r.slots[i].opened {
@@ -624,7 +706,7 @@ fn sign_request(id: Nat, link: LinkAuth, base_version: Nat, signed_hash: Vec<u8>
         if !valid_hash(&signed_hash) {
             return Err(invalid("signedHash must be a 32-byte SHA-256 digest"));
         }
-        let (mut r, i) = writable(caller, u(&id), &link, t)?;
+        let (mut r, i) = writable(caller, u(&id), &link, t, Act::Sign)?;
         if is_signed(&r.slots[i]) {
             save(&r);
             return Err(RequestError::AlreadySigned);
@@ -687,7 +769,7 @@ fn decline_request(id: Nat, link: LinkAuth) -> Res<(), RequestError> {
         if caller == Principal::anonymous() {
             return Err(RequestError::SignInRequired);
         }
-        let (mut r, i) = writable(caller, u(&id), &link, t)?;
+        let (mut r, i) = writable(caller, u(&id), &link, t, Act::Sign)?;
         if is_signed(&r.slots[i]) {
             save(&r);
             return Err(RequestError::AlreadySigned);

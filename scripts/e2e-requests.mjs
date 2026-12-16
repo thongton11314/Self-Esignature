@@ -79,6 +79,10 @@ const names = owner.locator('#sendSigners .send-signer');
 await names.nth(0).locator('input').nth(0).fill('Anna Lee');
 await names.nth(0).locator('input').nth(1).fill('anna@example.com');
 await names.nth(1).locator('input').nth(0).fill('Ben Ortiz');
+// Anna keeps the default access code; Ben gets a plain link.
+const annaCode = await names.nth(0).locator('.code-input').inputValue();
+assert.match(annaCode, /^\d{6}$/, 'a 6-digit code is suggested');
+await names.nth(1).locator('.code-field input[type=checkbox]').uncheck();
 await shot(owner, 'screenshot-request-send');
 await owner.click('#sendGo');
 await owner.waitForSelector('#sendLinks:not([hidden])', { timeout: 60_000 });
@@ -90,6 +94,9 @@ const linkFor = async (i) => {
 const annaLink = await linkFor(0);
 const benLink = await linkFor(1);
 assert.ok(annaLink.includes('#sign/') && !new URL(annaLink).search, 'secret parts only after #');
+assert.ok(annaLink.endsWith('/~') || annaLink.split('/').pop() === '~', `coded link carries no key: ${annaLink}`);
+assert.ok(!benLink.endsWith('~'), 'plain link carries the key');
+assert.match(await owner.locator('#sendLinks .link-row').nth(0).textContent(), new RegExp(`Code ${annaCode}`));
 await owner.click('#sendClose');
 
 // ------------------------------------------------- Ben opens early: not his turn
@@ -104,6 +111,13 @@ assert.equal(new URL(ben.url()).hash, '', 'the key is removed from the address b
 const annaCtx = await browser.newContext({ ...devices['iPhone 13'] });
 const anna = await annaCtx.newPage();
 await anna.goto(annaLink);
+await anna.waitForSelector('#signBannerText .code-input', { timeout: 30_000 });
+await anna.fill('#signBannerText .code-input', annaCode === '000000' ? '111111' : '000000');
+await anna.click('#signBannerText button');
+await anna.waitForFunction(() => /4 tries left|tries left/.test(document.querySelector('#signBannerText').textContent), null, { timeout: 30_000 });
+await shot(anna, 'screenshot-request-code-phone');
+await anna.fill('#signBannerText .code-input', annaCode);
+await anna.click('#signBannerText button');
 await anna.waitForSelector('.field-mine', { timeout: 30_000 });
 await anna.locator('.field-mine').first().scrollIntoViewIfNeeded();
 await shot(anna, 'screenshot-request-signer-phone');

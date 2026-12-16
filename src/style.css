@@ -265,3 +265,10 @@ main { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
 .level p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
 .lv-tag { align-self: flex-start; font-size: 12px; font-weight: 700; color: var(--accent); background: #e8eefc; border-radius: 999px; padding: 2px 8px; }
 .level .btn { align-self: flex-start; }
+
+.send-signer .code-field { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.code-input { max-width: 140px; font-family: ui-monospace, Menlo, monospace; letter-spacing: 2px; }
+.code-chip { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: #fff4e5; border: 1px solid #ffd59e; border-radius: 6px; padding: 2px 8px; }
+.code-ask { display: flex; gap: 8px; margin-top: 8px; }
+.warn-inline { color: #b3261e; font-weight: 600; }
+.code-input::placeholder { letter-spacing: normal; font-family: inherit; }
