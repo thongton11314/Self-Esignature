@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1f4fd1" />
+    <meta name="description" content="Sign any PDF or image on any device. Everything stays on your device." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Self e-Signature</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon.svg" alt="" width="28" height="28" />
+        <span>Self e-Signature</span>
+      </div>
+      <div class="top-actions">
+        <label class="btn" title="Open a PDF or image">
+          <input id="fileInput" type="file" accept="application/pdf,image/*" hidden />
+          <span>Open</span>
+        </label>
+        <button id="mySigBtn" class="btn" type="button">My signature</button>
+        <button id="finishBtn" class="btn primary" type="button" disabled>Finish</button>
+      </div>
+    </header>
+
+    <nav id="tools" class="tools" hidden aria-label="Fields">
+      <button class="tool" data-tool="signature" type="button"><span class="ti">✍️</span>Signature</button>
+      <button class="tool" data-tool="initials" type="button"><span class="ti">🔤</span>Initials</button>
+      <button class="tool" data-tool="name" type="button"><span class="ti">👤</span>Name</button>
+      <button class="tool" data-tool="date" type="button"><span class="ti">📅</span>Date</button>
+      <button class="tool" data-tool="text" type="button"><span class="ti">T</span>Text</button>
+      <button class="tool" data-tool="check" type="button"><span class="ti">✔</span>Check</button>
+      <span id="hint" class="hint">Pick a field, then tap the page where it goes.</span>
+    </nav>
+
+    <main id="viewer">
+      <section id="empty" class="empty">
+        <label id="drop" class="drop">
+          <input id="fileInput2" type="file" accept="application/pdf,image/*" hidden />
+          <div class="drop-icon">📄</div>
+          <h1>Sign any document</h1>
+          <p>Open or drop a PDF, or a photo or scan of a paper (JPG, PNG…).</p>
+          <span class="btn primary">Choose a file</span>
+          <p class="small">Your file never leaves this device. Works offline once loaded.</p>
+        </label>
+      </section>
+      <div id="pages" class="pages"></div>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Create / change signature -->
+    <dialog id="sigDialog" class="dialog">
+      <form method="dialog" class="dialog-body" id="sigForm">
+        <h2 id="sigTitle">Your signature</h2>
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="draw">Draw</button>
+          <button type="button" class="tab" data-tab="type">Type</button>
+          <button type="button" class="tab" data-tab="upload">Upload</button>
+        </div>
+
+        <div class="tabpanel" data-panel="draw">
+          <div class="pad-wrap">
+            <canvas id="pad" class="pad"></canvas>
+            <div class="pad-line"></div>
+          </div>
+          <div class="row">
+            <div class="colors" id="colors">
+              <button type="button" class="swatch active" data-color="#111111" style="--c:#111111" aria-label="Black"></button>
+              <button type="button" class="swatch" data-color="#1f3fbf" style="--c:#1f3fbf" aria-label="Blue"></button>
+              <button type="button" class="swatch" data-color="#b3261e" style="--c:#b3261e" aria-label="Red"></button>
+            </div>
+            <span class="spacer"></span>
+            <button type="button" class="btn small" id="padUndo">Undo</button>
+            <button type="button" class="btn small" id="padClear">Clear</button>
+          </div>
+        </div>
+
+        <div class="tabpanel" data-panel="type" hidden>
+          <input id="typeName" class="input" type="text" placeholder="Type your name" autocomplete="name" />
+          <div id="fontList" class="font-list"></div>
+        </div>
+
+        <div class="tabpanel" data-panel="upload" hidden>
+          <label class="upload-box">
+            <input id="sigUpload" type="file" accept="image/*" hidden />
+            <img id="uploadPreview" alt="" hidden />
+            <span id="uploadLabel">Choose a photo of your signature on white paper</span>
+          </label>
+          <label class="check-row"><input type="checkbox" id="removeBg" checked /> Remove white background</label>
+        </div>
+
+        <div class="dialog-actions">
+          <button type="button" class="btn" value="cancel" id="sigCancel">Cancel</button>
+          <button type="button" class="btn primary" id="sigSave">Use this</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Finish & download -->
+    <dialog id="finishDialog" class="dialog">
+      <form method="dialog" class="dialog-body" id="finishForm">
+        <h2>Finish &amp; save</h2>
+        <p id="finishWarn" class="warn" hidden></p>
+        <label class="field-label">Your full name
+          <input id="signerName" class="input" type="text" autocomplete="name" />
+        </label>
+        <label class="field-label">Email (optional)
+          <input id="signerEmail" class="input" type="email" autocomplete="email" />
+        </label>
+        <label class="field-label">File name
+          <input id="outName" class="input" type="text" />
+        </label>
+        <label class="check-row"><input type="checkbox" id="addAudit" checked /> Add a signature certificate page (who, when, document fingerprint)</label>
+        <p id="finishResult" class="result" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="finishCancel">Close</button>
+          <button type="button" class="btn" id="shareBtn" hidden>Share</button>
+          <button type="button" class="btn primary" id="downloadBtn">Download signed PDF</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
