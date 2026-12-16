@@ -595,6 +595,10 @@ async function finishSigning() {
           addCertificate: false,
           icp: { principal: icp.principal(), canisterId: signing.link.space, verifyUrl: app.verifyUrl() },
           requestCertificate,
+          // The last signer seals the finished file. Earlier versions change again, so no seal.
+          seal: last
+            ? { reason: `Signed by all ${fresh.signers.length} signers; audit trail on the Internet Computer`, commonName: `Self e-Signature request ${signing.link.id}`, organization: signing.link.space }
+            : null,
         });
         // A coded link is bound to the signer by the code, once they are signed in.
         if (signing.link.needsCode && fresh.signers.find((s) => s.slot === fresh.you)?.boundTo !== icp.principal()) {

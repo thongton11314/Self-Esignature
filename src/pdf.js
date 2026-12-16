@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { addSealPlaceholder, sealPdf } from './seal.js';
 import { makeCanvas, loadImage, fileToDataUrl, sha256Hex } from './util.js';
 
 export const TEXT_FONT = 'Helvetica, Arial, sans-serif';
@@ -250,7 +251,7 @@ async function addRequestCertificate(doc, info) {
  * @param {{principal: string, canisterId: string, verifyUrl: string} | null} [o.icp]
  *   when set, the certificate names the signer's Internet Identity and the on-chain record
  */
-export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer, addCertificate, icp = null, requestCertificate = null }) {
+export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer, addCertificate, icp = null, requestCertificate = null, seal = null }) {
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   const pages = doc.getPages();
   const RES = 3; // pixels per PDF point for the stamped images
@@ -297,6 +298,13 @@ export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer
   doc.setProducer('Self e-Signature');
   if (signer.name) doc.setAuthor(signer.name);
   if (icp) doc.setKeywords([`icp-principal:${icp.principal}`, `icp-signature-log:${icp.canisterId}`]);
-  const out = await doc.save();
-  return { bytes: out, hash: await sha256Hex(out), originalHash };
+  let out;
+  if (seal) {
+    // Certificate seal: PDF readers can then show the file is unchanged since it was finished.
+    addSealPlaceholder(doc, { reason: seal.reason, name: 'Self e-Signature', when });
+    out = await sealPdf(await doc.save({ useObjectStreams: false }), seal);
+  } else {
+    out = await doc.save();
+  }
+  return { bytes: out, hash: await sha256Hex(out), originalHash, sealed: !!seal };
 }

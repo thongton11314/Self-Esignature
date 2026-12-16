@@ -6,3 +6,4 @@ public/pdfjs
 # Internet Computer local state
 .icp/
 backend/target/
+seal/target/

@@ -178,5 +178,17 @@ await shot(owner, 'screenshot-request-verify');
 const signed = await PDFDocument.load(readFileSync(signedPath));
 assert.equal(signed.getPageCount(), 3, 'two pages plus the certificate');
 
+// The finished file carries a certificate seal that PDF readers check (pyHanko stands in for Reader).
+const seal = execFileSync('python3', ['-c', `
+import sys, logging
+logging.disable(logging.CRITICAL)
+from pyhanko.pdf_utils.reader import PdfFileReader
+from pyhanko.sign.validation import validate_pdf_signature
+r = PdfFileReader(open(sys.argv[1], 'rb'))
+st = validate_pdf_signature(r.embedded_signatures[0])
+print(st.intact, st.valid, st.coverage.name)
+`, signedPath]).toString().trim();
+assert.equal(seal, 'True True ENTIRE_FILE', 'sealed, unchanged since sealing');
+
 await browser.close();
-console.log('e2e ok: prepared, sent, signed in order on two devices, certificate, audit trail and Verify.');
+console.log('e2e ok: prepared, sent, access code, signed in order on two devices, certificate, seal, audit trail and Verify.');

@@ -588,6 +588,11 @@ async function produce() {
         signer: { name, email },
         addCertificate: $('#addAudit').checked,
         icp: onChain ? { principal, canisterId: logId, verifyUrl: verifyUrl() } : null,
+        seal: {
+          reason: onChain ? `Signed by ${name || 'the signer'}; record on the Internet Computer` : `Signed by ${name || 'the signer'}`,
+          commonName: 'Self e-Signature',
+          organization: onChain ? logId : 'Signed on this device',
+        },
       });
       lastOutput = { ...res, file, record: null };
     }
