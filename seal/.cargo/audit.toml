@@ -1,0 +1,15 @@
+# cargo-audit settings for the PDF seal (WebAssembly in the browser).
+#
+# Each ignored advisory is checked against how the seal uses the crate. Look at
+# them again whenever the cms or p256 crates release a version that fixes them.
+[advisories]
+ignore = [
+  # rsa 0.9 (Marvin attack, timing). Pulled in by the cms crate's builder; the
+  # seal never creates, loads or uses an RSA key. It signs with P-256 only.
+  "RUSTSEC-2023-0071",
+  # crypto-bigint 0.5 (timing variability), under p256 0.13. A timing attack
+  # needs many measured operations with the same secret key. The seal's key is
+  # made fresh in the person's own browser, signs one file once and is thrown
+  # away, so there is nothing to measure. No p256 0.13 release has the fix yet.
+  "RUSTSEC-2026-0387",
+]

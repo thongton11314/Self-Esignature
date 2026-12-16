@@ -221,8 +221,8 @@
             <ul>
               <li><b>You pay the network, not us.</b> Running your space uses "cycles", the Internet Computer's fuel. Your payment turns into cycles inside your own space. The app's makers get nothing and hold nothing.</li>
               <li><b>Not a subscription.</b> You pay once. Nothing renews or charges you again. Setting up costs about USD 1, each signature costs well under a cent, and staying online costs cents a year, so USD 5 lasts for years. Top up only when you want to.</li>
-              <li><b>You own it.</b> You are its only controller. Nobody else, including the app's makers, can read your signature, change your records or shut your space down. It keeps working with any copy of this open-source app.</li>
-              <li><b>Almost nothing is stored.</b> Only your signature and initials (change or delete them anytime), the fingerprints of files you sign, and encrypted documents you send for signature until you delete them. Never readable documents, file names or contacts.</li>
+              <li><b>You own it.</b> You are its only controller. Nobody else, including the app's makers, can change your records or shut your space down. It keeps working with any copy of this open-source app.</li>
+              <li><b>Little is stored.</b> Your signature and initials (change or delete them anytime), the fingerprints of files you sign, and encrypted copies of documents you send for signature, with encrypted signer names and emails, until you delete them. Never a readable document. Like everything on the Internet Computer, your saved signature is not hidden from the network's node providers.</li>
             </ul>
           </details>
         </section>
@@ -237,7 +237,7 @@
             <button type="button" class="opt" data-usd="25"><span>USD 25<small>For a business with many signers</small></span><span class="opt-c"></span></button>
           </div>
           <button type="button" class="btn primary big" id="fundCard">Pay USD 10 by card</button>
-          <p class="small center">Card payment by CyclePay, run by the DFINITY Foundation (Stripe checkout). Cycles go straight to your ID. Nobody else holds your money.</p>
+          <p class="small center">Card payment by CyclePay (Stripe checkout). Cycles go straight to your ID. Nobody else holds your money.</p>
           <details class="why">
             <summary>I already have cycles or ICP</summary>
             <p class="small">Send cycles to your ID below (from the <code>icp</code> tool, NNS or a wallet), or convert ICP to cycles there first. Then press "Use my balance".</p>
@@ -258,6 +258,7 @@
           </div>
           <div><b>Balance</b> <span class="small" id="spaceBal">…</span><div class="meter"><i id="spaceMeter"></i></div></div>
           <div class="row3">
+            <button type="button" class="btn primary" id="spaceUpgrade" hidden>Update my space</button>
             <button type="button" class="btn" id="spaceTopUp">Add USD 5</button>
             <button type="button" class="btn" id="spaceEditSig">Change my signature</button>
             <button type="button" class="btn" id="spaceDelSig">Delete it</button>
@@ -267,6 +268,7 @@
             <button type="button" class="btn" id="spaceMail">Email invites</button>
             <button type="button" class="btn ghost" id="spaceSupport">Support the free service</button>
           </div>
+          <div id="spaceWarn" class="result error" hidden></div>
           <div id="spaceMsg" class="result" hidden></div>
         </section>
 

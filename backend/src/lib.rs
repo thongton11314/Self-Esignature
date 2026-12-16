@@ -33,10 +33,41 @@ pub const DAY_NS: u64 = 86_400_000_000_000;
 pub const FREE_SIGNATURES_PER_DAY: u32 = 30;
 pub const FREE_REQUESTS_PER_DAY: u32 = 5;
 
+/// Free community canister: what everyone together may do per day. Per-ID limits alone
+/// don't hold, because anyone can make new IDs for free.
+pub const GLOBAL_SIGNATURES_PER_DAY: u32 = 20_000;
+pub const GLOBAL_REQUESTS_PER_DAY: u32 = 1_000;
+pub const GLOBAL_INVITES_PER_DAY: u32 = 500;
+pub const GLOBAL_UPLOAD_BYTES_PER_DAY: u64 = 1 << 30; // 1 GiB
+/// Encrypted documents the community canister keeps at most, all requests together.
+pub const COMMUNITY_STORAGE_BYTES: u64 = 10 << 30; // 10 GiB
+/// Per-ID maps are trimmed to today's entries once they grow past this.
+const PRUNE_AT: usize = 10_000;
+
+/// A kind of free use, counted for everyone together.
+#[derive(Clone, Copy)]
+pub enum Use {
+    Signature,
+    Request,
+    Invite,
+    Bytes(u64),
+}
+
+#[derive(Default)]
+struct Global {
+    day: u64,
+    signatures: u32,
+    requests: u32,
+    invites: u32,
+    bytes: u64,
+}
+
 thread_local! {
     /// Fair-use counters (day number, signatures, requests). Kept on the heap:
     /// an upgrade only resets the day's counts.
     static FAIR_USE: RefCell<HashMap<Principal, (u64, u32, u32)>> = RefCell::new(HashMap::new());
+    /// Everyone's free use today (community canister).
+    static GLOBAL: RefCell<Global> = RefCell::new(Global::default());
     /// Instructions per update method: (calls, total, max).
     static COSTS: RefCell<HashMap<&'static str, (u64, u64, u64)>> = RefCell::new(HashMap::new());
 }
@@ -72,23 +103,75 @@ pub fn meter(method: &'static str) {
     });
 }
 
-/// Counts one free use; returns the seconds until tomorrow when over the limit.
-pub fn take_free(who: Principal, signature: bool) -> Option<u64> {
+/// Seconds until the next day starts (IC time, UTC).
+pub fn until_tomorrow() -> u64 {
     let t = now();
-    let day = t / DAY_NS;
-    FAIR_USE.with(|f| {
+    ((t / DAY_NS + 1) * DAY_NS - t) / 1_000_000_000 + 1
+}
+
+/// Counts one use against everyone's daily allowance. False when it is used up.
+/// Only the community canister counts; an own space has no limits.
+pub fn take_global(u: Use) -> bool {
+    if !is_community() {
+        return true;
+    }
+    let day = now() / DAY_NS;
+    GLOBAL.with(|g| {
+        let mut g = g.borrow_mut();
+        if g.day != day {
+            *g = Global { day, ..Global::default() };
+        }
+        let ok = match u {
+            Use::Signature => g.signatures < GLOBAL_SIGNATURES_PER_DAY,
+            Use::Request => g.requests < GLOBAL_REQUESTS_PER_DAY,
+            Use::Invite => g.invites < GLOBAL_INVITES_PER_DAY,
+            Use::Bytes(n) => g.bytes + n <= GLOBAL_UPLOAD_BYTES_PER_DAY,
+        };
+        if ok {
+            match u {
+                Use::Signature => g.signatures += 1,
+                Use::Request => g.requests += 1,
+                Use::Invite => g.invites += 1,
+                Use::Bytes(n) => g.bytes += n,
+            }
+        }
+        ok
+    })
+}
+
+/// Trims a per-ID map to entries that still matter, once it gets large.
+pub fn prune<K: std::hash::Hash + Eq, V>(m: &mut HashMap<K, V>, keep: impl FnMut(&K, &mut V) -> bool) {
+    if m.len() > PRUNE_AT {
+        m.retain(keep);
+    }
+}
+
+/// Counts one free use; returns the seconds until tomorrow when over the limit
+/// (the caller's own, or everyone's together).
+pub fn take_free(who: Principal, signature: bool) -> Option<u64> {
+    let day = now() / DAY_NS;
+    let over = FAIR_USE.with(|f| {
         let mut f = f.borrow_mut();
+        prune(&mut f, |_, e| e.0 == day);
         let e = f.entry(who).or_insert((day, 0, 0));
         if e.0 != day {
             *e = (day, 0, 0);
         }
-        let (used, limit) = if signature { (&mut e.1, FREE_SIGNATURES_PER_DAY) } else { (&mut e.2, FREE_REQUESTS_PER_DAY) };
-        if *used >= limit {
-            return Some(((day + 1) * DAY_NS - t) / 1_000_000_000 + 1);
+        if signature { e.1 >= FREE_SIGNATURES_PER_DAY } else { e.2 >= FREE_REQUESTS_PER_DAY }
+    });
+    if over || !take_global(if signature { Use::Signature } else { Use::Request }) {
+        return Some(until_tomorrow());
+    }
+    FAIR_USE.with(|f| {
+        if let Some(e) = f.borrow_mut().get_mut(&who) {
+            if signature {
+                e.1 += 1;
+            } else {
+                e.2 += 1;
+            }
         }
-        *used += 1;
-        None
-    })
+    });
+    None
 }
 
 // ================================================================ signatures

@@ -9,7 +9,7 @@
 //! part of the links, which browsers never send to any server.
 use crate::store::*;
 use crate::types::*;
-use crate::{append_attestation, int, is_community, meter, nat, now, owner, take_free, valid_hash, DAY_NS};
+use crate::{append_attestation, int, is_community, meter, nat, now, owner, prune, take_free, take_global, until_tomorrow, valid_hash, Use, COMMUNITY_STORAGE_BYTES, DAY_NS};
 use candid::{Nat, Principal};
 use ic_cdk::api::msg_caller;
 use ic_cdk::{query, update};
@@ -34,10 +34,61 @@ pub const CODE_TRIES: u32 = 5;
 const LINK_WINDOW_NS: u64 = 3_600_000_000_000;
 /// A repeat view is logged at most this often per link.
 const VIEW_GAP_NS: u64 = 600_000_000_000;
+/// Community canister: encrypted copies are deleted this long after a request's links
+/// expire (whatever its state), and unsent drafts after a day. The audit trail stays.
+pub const FREE_KEEP_NS: u64 = 30 * DAY_NS;
+pub const DRAFT_KEEP_NS: u64 = DAY_NS;
+/// Requests looked at per sweep.
+const SWEEP_BATCH: usize = 10;
 
 thread_local! {
     /// Per-link write budgets. An upgrade only resets them.
     static LINK_BUDGET: RefCell<HashMap<(u64, u32), (u64, u32)>> = RefCell::new(HashMap::new());
+    /// Where the next sweep for old documents starts.
+    static SWEEP_NEXT: RefCell<u64> = const { RefCell::new(0) };
+}
+
+/// Community canister: room for `bytes` more of encrypted documents, within the
+/// storage budget and everyone's upload allowance for today.
+fn take_room(bytes: u64) -> R<()> {
+    if !is_community() {
+        return Ok(());
+    }
+    if stored_bytes() + bytes > COMMUNITY_STORAGE_BYTES || !take_global(Use::Bytes(bytes)) {
+        return Err(RequestError::RateLimited { retry_after_seconds: nat(until_tomorrow()) });
+    }
+    Ok(())
+}
+
+/// Community canister: deletes the encrypted copies of a few old requests (drafts
+/// after a day, everything else 30 days after its links expire). Runs a little on
+/// each new request, so no timer is needed. The audit trail stays.
+fn sweep(t: u64) {
+    if !is_community() {
+        return;
+    }
+    let from = SWEEP_NEXT.with(|n| *n.borrow());
+    let ids: Vec<u64> = REQUESTS.with(|m| m.borrow().range(from..).take(SWEEP_BATCH).map(|e| *e.key()).collect());
+    let next = ids.last().map_or(0, |l| l + 1);
+    for id in ids {
+        let Ok(mut r) = load(id) else { continue };
+        let holds = r.chunk_count > 0 || r.slots.iter().any(|s| s.staged.is_some());
+        let due = match r.status {
+            ReqStatus::Draft => t > r.created_at.saturating_add(DRAFT_KEEP_NS),
+            _ => t > r.expires_at.saturating_add(FREE_KEEP_NS),
+        };
+        if holds && due {
+            delete_chunks(r.id, r.gen);
+            r.chunk_count = 0;
+            drop_staged(&mut r);
+            if r.status == ReqStatus::Draft {
+                r.status = ReqStatus::Revoked;
+            }
+            log_event(&mut r, t, EventKind::DocumentDeleted, None, None, None);
+            save(&r);
+        }
+    }
+    SWEEP_NEXT.with(|n| *n.borrow_mut() = next);
 }
 
 type R<T> = Result<T, RequestError>;
@@ -121,6 +172,7 @@ fn bind(s: &mut Slot, caller: Principal) -> bool {
 fn take_link_call(id: u64, slot: usize, t: u64) -> R<()> {
     LINK_BUDGET.with(|b| {
         let mut b = b.borrow_mut();
+        prune(&mut b, |_, e| t - e.0 < LINK_WINDOW_NS);
         let e = b.entry((id, slot as u32)).or_insert((t, 0));
         if t - e.0 >= LINK_WINDOW_NS {
             *e = (t, 0);
@@ -291,6 +343,10 @@ fn create_request(req: NewRequest) -> Res<Nat, RequestError> {
             return Err(invalid("an access code needs a 32-byte verifier and a wrapped key of at most 128 bytes"));
         }
         if community {
+            sweep(t);
+            if stored_bytes() + size > COMMUNITY_STORAGE_BYTES {
+                return Err(RequestError::RateLimited { retry_after_seconds: nat(until_tomorrow()) });
+            }
             if let Some(wait) = take_free(caller, false) {
                 return Err(RequestError::RateLimited { retry_after_seconds: nat(wait) });
             }
@@ -362,7 +418,8 @@ fn put_chunk(id: Nat, link: Option<LinkAuth>, index: Nat, total: Nat, data: Byte
                 if index >= r.chunk_count as u64 || total != r.chunk_count as u64 {
                     return Err(invalid("chunk index out of range"));
                 }
-                CHUNKS.with(|c| c.borrow_mut().insert(chunk_key(id, r.gen, index as u32), data));
+                take_room(data.len() as u64)?;
+                put_chunk_bytes(chunk_key(id, r.gen, index as u32), data);
                 Ok(())
             }
             Some(l) => {
@@ -375,9 +432,11 @@ fn put_chunk(id: Nat, link: Option<LinkAuth>, index: Nat, total: Nat, data: Byte
                 if !turn_of(&r, i) {
                     return Err(if is_signed(&r.slots[i]) { RequestError::AlreadySigned } else { RequestError::NotYourTurn });
                 }
-                if total == 0 || total * CHUNK_BYTES > max_bytes + CHUNK_BYTES || index >= total {
+                if total == 0 || total.saturating_mul(CHUNK_BYTES) > max_bytes + CHUNK_BYTES || index >= total {
                     return Err(too_large(max_bytes));
                 }
+                // Before anything changes, so a refusal leaves the upload as it was.
+                take_room(data.len() as u64)?;
                 if index == 0 {
                     if let Some(old) = r.slots[i].staged.take() {
                         delete_chunks(id, old.gen);
@@ -396,7 +455,7 @@ fn put_chunk(id: Nat, link: Option<LinkAuth>, index: Nat, total: Nat, data: Byte
                 if bytes > max_bytes {
                     return Err(too_large(max_bytes));
                 }
-                CHUNKS.with(|c| c.borrow_mut().insert(key, data));
+                put_chunk_bytes(key, data);
                 st.bytes = bytes;
                 st.received[index as usize] = true;
                 save(&r);

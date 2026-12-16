@@ -34,12 +34,19 @@ export function createIcp() {
     },
   });
 
+  // Mainnet: the agent's built-in root key. Only a local network hands one over (cookie).
+  if (!local) delete agentOptions.rootKey;
+
   const authOptions = { agentOptions };
   // Principals are per origin. Every copy of the app that should give a
   // person the same ID derives it from one fixed origin (see docs/icp.md).
   if (env.VITE_II_DERIVATION_ORIGIN) authOptions.derivationOrigin = env.VITE_II_DERIVATION_ORIGIN;
   if (env.VITE_II_AUTHORIZE_URL) authOptions.identityProvider = { authorizeUrl: env.VITE_II_AUTHORIZE_URL, canisterId: II_CANISTER };
   const auth = new AuthClient(authOptions);
+  // A person's ID, and so control of their own space, depends on the sign-in origin. It
+  // only stays the same across moves when a fixed derivation origin is set, or the app is
+  // served from its own canister (ICP gateway) or locally.
+  const stableOrigin = !!env.VITE_II_DERIVATION_ORIGIN || local || /\.(icp0\.io|ic0\.app|icp\.net)$/.test(location.hostname);
 
   let testIdentity = null;
   const listeners = new Set();
@@ -58,6 +65,7 @@ export function createIcp() {
   const api = {
     sharedId,
     spaces,
+    stableOrigin,
     /** Send for signature (lives in the owner's space). */
     requests: new Requests({ agentOptions }),
     local,
@@ -130,6 +138,10 @@ export function createIcp() {
     async spaceStatus(spaceId) {
       return spaces.status(await identity(), spaceId);
     },
+    async upgradeSpace(spaceId, progress) {
+      return spaces.upgradeSpace(await identity(), spaceId, progress);
+    },
+    spaceCodeHashes: () => spaces.codeHashes(),
     async addFunds(spaceId, cycles) {
       return spaces.addFunds(await identity(), spaceId, cycles);
     },

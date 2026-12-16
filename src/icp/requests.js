@@ -12,7 +12,7 @@ import { Actor, HttpAgent } from '@icp-sdk/core/agent';
 import { idlFactory } from './idl.js';
 import { bytesToHex, toRecord } from './log.js';
 
-/** Must match CHUNK_BYTES in backend/src/lib/Requests.mo. */
+/** Must match CHUNK_BYTES in backend/src/requests.rs. */
 export const CHUNK_BYTES = 1_048_576;
 const PARALLEL = 4;
 const NS_PER_DAY = 86_400_000_000_000n;
@@ -281,8 +281,14 @@ export class Requests {
     return view;
   }
 
-  /** Downloads and decrypts the current version. Free (queries). */
-  async download(identity, space, id, link, key, chunkCount, progress = () => {}) {
+  /**
+   * Downloads and decrypts the current version. Free (queries).
+   * `expectedHash` (hex, the request's currentHash) is checked against the decrypted file:
+   * every signer holds the same key, so the fingerprint on record is what proves which
+   * version this is.
+   */
+  async download(identity, space, id, link, key, chunkCount, expectedHash, progress = () => {}) {
+    if (!expectedHash) throw new Error('download needs the expected fingerprint');
     const a = await this.actor(identity, space);
     const parts = new Array(chunkCount);
     let done = 0;
@@ -293,7 +299,13 @@ export class Requests {
     const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let o = 0;
     for (const p of parts) { all.set(p, o); o += p.length; }
-    return decrypt(key, all);
+    const plain = await decrypt(key, all);
+    if (bytesToHex(await sha256(plain)) !== expectedHash.toLowerCase()) {
+      const err = new Error('This copy does not match the fingerprint recorded on the Internet Computer. Do not sign it; tell the sender.');
+      err.code = 'hashMismatch';
+      throw err;
+    }
+    return plain;
   }
 
   /**
@@ -362,16 +374,20 @@ export class Requests {
   /** Email settings of a space or the community canister (never includes the key). */
   async mailer(space) {
     const m = (await (await this.actor(null, space)).mailer())[0];
-    return m ? { kind: Object.keys(m.kind)[0], url: m.url, from: m.from } : null;
+    return m ? { kind: Object.keys(m.kind)[0], url: m.url, from: m.from, appUrl: m.appUrl[0] ?? null } : null;
   }
 
   /** Owner of a space: set or clear the email service. */
   async setMailer(identity, space, cfg) {
-    const arg = cfg ? [{ kind: { [cfg.kind]: null }, url: cfg.url, apiKey: cfg.apiKey, from: cfg.from }] : [];
+    const arg = cfg ? [{ kind: { [cfg.kind]: null }, url: cfg.url, apiKey: cfg.apiKey, from: cfg.from, appUrl: opt(cfg.appUrl) }] : [];
     unwrap(await (await this.actor(identity, space)).setMailer(arg));
   }
 
-  /** Emails one signer their link. The text may only hold keyless (access-code) links. */
+  /**
+   * Emails one signer their link. The text must hold that signer's own keyless (access-code)
+   * link, starting with the app address set with the mailer. The community canister sends
+   * its own fixed text around the link instead of `subject` and `text`.
+   */
   async sendInvite(identity, space, id, slot, { to, subject, text }) {
     unwrap(await (await this.actor(identity, space)).sendInvite(BigInt(id), BigInt(slot), { to, subject, text }));
   }

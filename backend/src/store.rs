@@ -185,6 +185,8 @@ thread_local! {
     pub static BY_OWNER: RefCell<StableBTreeMap<[u8; 38], (), Mem>> = RefCell::new(StableBTreeMap::init(mem(10)));
     /// Email service settings (see mail.rs).
     pub static MAILER: RefCell<StableCell<crate::mail::MailerCell, Mem>> = RefCell::new(StableCell::init(mem(11), crate::mail::MailerCell(None)));
+    /// Bytes of encrypted documents held in CHUNKS, all requests together.
+    pub static STORED: RefCell<StableCell<u64, Mem>> = RefCell::new(StableCell::init(mem(12), 0));
 }
 
 fn mem(id: u8) -> Mem {
@@ -202,12 +204,29 @@ pub fn set_config(f: impl FnOnce(&mut Config)) {
     });
 }
 
+/// Bytes of encrypted documents stored right now.
+pub fn stored_bytes() -> u64 {
+    STORED.with(|s| *s.borrow().get())
+}
+fn add_stored(plus: u64, minus: u64) {
+    STORED.with(|s| {
+        let v = s.borrow().get().saturating_add(plus).saturating_sub(minus);
+        s.borrow_mut().set(v);
+    });
+}
+
+/// Stores one chunk (replacing any chunk under the same key) and keeps the byte count.
+pub fn put_chunk_bytes(key: [u8; 20], data: Vec<u8>) {
+    let len = data.len() as u64;
+    let old = CHUNKS.with(|c| c.borrow_mut().insert(key, data)).map_or(0, |b| b.len() as u64);
+    add_stored(len, old);
+}
+
 pub fn delete_chunks(id: u64, gen: u64) {
-    CHUNKS.with(|c| {
+    let freed = CHUNKS.with(|c| {
         let mut c = c.borrow_mut();
         let keys: Vec<_> = c.range(chunk_key(id, gen, 0)..=chunk_key(id, gen, u32::MAX)).map(|e| *e.key()).collect();
-        for k in keys {
-            c.remove(&k);
-        }
+        keys.into_iter().filter_map(|k| c.remove(&k)).map(|b| b.len() as u64).sum::<u64>()
     });
+    add_stored(0, freed);
 }
