@@ -63,7 +63,9 @@ Turn it on once in **Settings → Pages → Source: GitHub Actions**.
   append-only log of "this Internet Identity signed the file with this SHA-256
   at this time". Only fingerprints are sent, never the document. The feature is
   off unless a canister is configured, and its code is loaded only then.
-  Setup, costs and deployment: [docs/icp.md](docs/icp.md).
+  Setup, costs and deployment: [docs/icp.md](docs/icp.md). Deploy with
+  `OWNER_PRINCIPAL=<your principal> npm run deploy:ic` to make your own
+  Internet Identity an owner of the canisters.
 
 ## What kind of signature this is
 
