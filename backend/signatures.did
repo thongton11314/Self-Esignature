@@ -1,0 +1,37 @@
+type Stats = 
+ record {
+   signers: nat;
+   total: nat;
+ };
+type Result = 
+ variant {
+   err: AttestError;
+   ok: Attestation;
+ };
+type Attestation = 
+ record {
+   documentHash: blob;
+   id: nat;
+   originalHash: opt blob;
+   signer: principal;
+   timestamp: int;
+ };
+type AttestError = 
+ variant {
+   anonymousCaller;
+   invalidHash: text;
+   rateLimited: record {retryAfterSeconds: nat;};
+ };
+service : {
+  /// Record that the caller signed the file with SHA-256 `documentHash`.
+  /// Signing the same file again returns the existing record.
+  attest: (documentHash: blob, originalHash: opt blob) -> (Result);
+  /// Every record naming this SHA-256 as the signed file or as the original, oldest first.
+  findByHash: (hash: blob, offset: nat, limit: nat) ->
+   (vec Attestation) query;
+  getAttestation: (id: nat) -> (opt Attestation) query;
+  listBySigner: (signer: principal, offset: nat, limit: nat) ->
+   (vec Attestation) query;
+  stats: () -> (Stats) query;
+  whoami: () -> (principal) query;
+}

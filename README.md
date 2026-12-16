@@ -20,6 +20,7 @@ it has been loaded.
 | Proof of signing | Optional **certificate page** with signer name/email, time (UTC + local), device, and the SHA-256 fingerprint of the original document |
 | Share from a phone | **Finish** → **Share** sends the signed PDF to Mail, WhatsApp, Drive, etc. (where the device supports it) |
 | Install as an app | It's a PWA: "Add to Home Screen" on mobile or the install icon in Chrome/Edge |
+| Sign with your own ID, on-chain (optional) | **Finish** → **Sign in with Internet Identity** (passkey, Google, Apple or Microsoft). The file's fingerprint is recorded on the Internet Computer with your ID and the time. Anyone can check it with **Verify**. See [docs/icp.md](docs/icp.md) |
 
 <p><img src="docs/screenshot-desktop.png" width="560" alt="Desktop"> <img src="docs/screenshot-mobile.png" width="180" alt="Phone"></p>
 
@@ -53,6 +54,11 @@ Turn it on once in **Settings → Pages → Source: GitHub Actions**.
   correctly. Text is drawn as an image, so any language (Vietnamese, Chinese,
   Arabic…) comes out exactly as typed.
 - No server, no account, no tracking.
+- Optional: an Internet Computer canister (`backend/`, Motoko) keeps a public,
+  append-only log of "this Internet Identity signed the file with this SHA-256
+  at this time". Only fingerprints are sent, never the document. The feature is
+  off unless a canister is configured, and its code is loaded only then.
+  Setup, costs and deployment: [docs/icp.md](docs/icp.md).
 
 ## What kind of signature this is
 
@@ -63,6 +69,11 @@ regulation. It is **not** a certificate-based digital signature (PAdES / qualifi
 signature), which some contracts, government filings and notarised documents
 require. If you need that, check what the receiving party accepts.
 
+Signing with Internet Identity adds a tamper-proof, public record of which ID
+signed which exact file and when. It still is not tied to a verified legal
+identity, so it remains a simple electronic signature (with a much stronger
+audit trail).
+
 ## Project layout
 
 ```
@@ -72,9 +83,13 @@ src/signatureDialog.js  draw / type / upload signature
 src/pdf.js              image → PDF, stamping fields, certificate page
 src/util.js             helpers and local storage
 public/                 PWA manifest, service worker, icons
-scripts/                copies pdf.js fonts/cmaps into public/ at build time
+src/icp/                optional Internet Identity sign-in and signature log client
+backend/                `signatures` canister (Motoko) for the Internet Computer
+icp.yaml                Internet Computer deployment (icp-cli)
+scripts/                pdf.js asset copy; icp-smoke-test.mjs checks the canister
+docs/icp.md             Internet Identity setup, costs, deployment
 ```
 
 ## License
 
-MIT
+MIT. Anyone may use, fork, host and modify it, including the canister.

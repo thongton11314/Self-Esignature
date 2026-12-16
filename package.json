@@ -1,13 +1,14 @@
 {
   "name": "self-esignature",
   "version": "0.1.0",
-  "description": "Sign any PDF or image in the browser, on any device. Private: nothing is uploaded.",
+  "description": "Sign any PDF or image in the browser, on any device. Private: nothing is uploaded. Optional Internet Identity sign-in records signatures on the Internet Computer.",
   "scripts": {
     "predev": "node scripts/copy-pdfjs-assets.mjs",
     "dev": "vite",
     "prebuild": "node scripts/copy-pdfjs-assets.mjs",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "icp:test": "node scripts/icp-smoke-test.mjs"
   },
   "repository": {
     "type": "git",
@@ -23,6 +24,8 @@
     "@fontsource/dancing-script": "^5.3.1",
     "@fontsource/great-vibes": "^5.3.1",
     "@fontsource/homemade-apple": "^5.3.1",
+    "@icp-sdk/auth": "^11.3.0",
+    "@icp-sdk/core": "^6.1.4",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
   },

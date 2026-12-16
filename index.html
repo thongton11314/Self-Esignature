@@ -22,6 +22,7 @@
           <span>Open</span>
         </label>
         <button id="mySigBtn" class="btn" type="button">My signature</button>
+        <button id="verifyBtn" class="btn" type="button" hidden title="Check who signed a PDF on the Internet Computer">Verify</button>
         <button id="finishBtn" class="btn primary" type="button" disabled>Finish</button>
       </div>
     </header>
@@ -115,11 +116,38 @@
           <input id="outName" class="input" type="text" />
         </label>
         <label class="check-row"><input type="checkbox" id="addAudit" checked /> Add a signature certificate page (who, when, document fingerprint)</label>
+        <fieldset id="icpBox" class="icp-box" hidden>
+          <legend>Internet Identity <span class="muted">(optional)</span></legend>
+          <div id="icpSignedOut">
+            <p class="small">Sign in to also record this signature on the Internet Computer. Anyone can then check who signed this exact file and when. Only the file's fingerprint is recorded, never the file.</p>
+            <button type="button" class="btn" id="icpSignIn">Sign in with Internet Identity</button>
+          </div>
+          <div id="icpSignedIn" hidden>
+            <div class="icp-who">Your ID <code id="icpPrincipal"></code> <button type="button" class="btn small" id="icpSignOut">Sign out</button></div>
+            <label class="check-row"><input type="checkbox" id="icpRecord" checked /> Record this signature on-chain with this ID</label>
+          </div>
+        </fieldset>
         <p id="finishResult" class="result" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="btn" id="finishCancel">Close</button>
           <button type="button" class="btn" id="shareBtn" hidden>Share</button>
           <button type="button" class="btn primary" id="downloadBtn">Download signed PDF</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Verify a signed PDF against the on-chain log -->
+    <dialog id="verifyDialog" class="dialog">
+      <form method="dialog" class="dialog-body">
+        <h2>Verify a signed file</h2>
+        <p class="small">Open a signed PDF (or the original document). Its fingerprint is looked up in the public signature log on the Internet Computer. The file stays on this device.</p>
+        <label class="upload-box">
+          <input id="verifyInput" type="file" hidden />
+          <span id="verifyLabel">Choose a file</span>
+        </label>
+        <div id="verifyResult" class="verify-result" aria-live="polite"></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="verifyClose">Close</button>
         </div>
       </form>
     </dialog>

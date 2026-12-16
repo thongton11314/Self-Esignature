@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://github.com/dfinity/icp-cli/raw/refs/tags/v1.3.0/docs/schemas/icp-yaml-schema.json
+#
+# Internet Computer deployment (optional). The app works on any static host
+# without this; see docs/icp.md.
+
+canisters:
+  # Public log of signatures: "principal X signed SHA-256 H at time T".
+  - backend
+  # The web app itself, served from a certified-assets canister.
+  - name: app
+    recipe:
+      type: "@dfinity/static-site@v1.0.0"
+      configuration:
+        dir: dist
+        presync:
+          - npm ci
+          - VITE_SIGNATURES_CANISTER_ID=$ICP_CLI_CID_SIGNATURES npm run build

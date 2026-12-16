@@ -3,3 +3,6 @@ dist
 public/pdfjs
 *.log
 .DS_Store
+# Internet Computer local state
+.icp/
+backend/.mops/
