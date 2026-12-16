@@ -22,6 +22,10 @@ jobs:
     name: Signing tests on a local ICP network
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # icp-cli asks the GitHub API for the network launcher release. Shared
+      # runners hit the anonymous rate limit, so it authenticates with this.
+      ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
