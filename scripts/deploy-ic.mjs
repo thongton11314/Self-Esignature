@@ -84,7 +84,7 @@ function makeRunner(dryRun) {
 export function listsController(statusOutput, owner) {
   // The status output names every controller by its text form. Matching the
   // whole text is enough: a principal's text includes a checksum.
-  return new RegExp(`(^|[^a-z0-9-])${owner.replace(/-/g, '\\-')}($|[^a-z0-9-])`).test(statusOutput);
+  return String(statusOutput).split(/[^a-z0-9-]+/).includes(owner);
 }
 
 function main() {
