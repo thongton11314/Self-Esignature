@@ -1,0 +1,208 @@
+// End-to-end check of "send for signature" on a local network: the owner sends
+// an encrypted document from their space, signers sign in order in their own
+// "browsers" (separate identities), and every step lands in the audit trail.
+//   icp network start -d && icp deploy signatures && npm run build:space && npm run icp:requests-test
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
+import { Spaces, T } from '../src/icp/space.js';
+import { SignatureLog } from '../src/icp/log.js';
+import { Requests, parseLink, signLink, ownerLink, randomBytes, sha256, CHUNK_BYTES } from '../src/icp/requests.js';
+import { bytesToHex } from '../src/icp/log.js';
+
+const icp = (...args) => execFileSync('icp', args, { encoding: 'utf8' }).trim();
+const { api_url, root_key } = JSON.parse(icp('network', 'status', '--json'));
+const agentOptions = { host: api_url, rootKey: Uint8Array.from(Buffer.from(root_key, 'hex')) };
+const spaces = new Spaces({
+  agentOptions,
+  mainnet: false,
+  loadWasm: async () => readFileSync(new URL('../public/space/signatures.wasm.gz', import.meta.url)),
+});
+const req = new Requests({ agentOptions });
+
+const [alice, bob, dave, carol, mallory] = Array.from({ length: 5 }, () => Ed25519KeyIdentity.generate());
+let passed = 0;
+const check = async (name, fn) => { await fn(); passed++; console.log(`ok  ${name}`); };
+const code = (c) => (err) => err.code === c || assert.fail(`expected ${c}, got ${err.code}: ${err.message}`);
+
+// A fake "PDF" bigger than two chunks, so uploads and downloads are chunked.
+const doc = new Uint8Array(2 * CHUNK_BYTES + 12345);
+doc.set(new TextEncoder().encode('%PDF-1.7 secret contract text'));
+for (let i = 64; i < doc.length; i++) doc[i] = i % 251;
+const stamp = (bytes, who) => {
+  const out = new Uint8Array(bytes.length + 32);
+  out.set(bytes);
+  out.set(new TextEncoder().encode(`signed by ${who}`.padEnd(32)), bytes.length);
+  return out;
+};
+
+let space;
+await check('the owner has a space', async () => {
+  icp('cycles', 'transfer', '3t', alice.getPrincipal().toText());
+  space = await spaces.createSpace(alice, 2n * T, () => {});
+});
+
+const meta = { v: 1, title: 'Lease', signers: [{ name: 'Bob' }, { name: 'Dave' }, { name: 'Carol' }], fields: [{ signer: 0, type: 'signature', page: 1, x: 0.1, y: 0.8, w: 0.3, h: 0.05 }] };
+let sent;
+await check('only the owner can send, and the shared log refuses requests', async () => {
+  await assert.rejects(
+    req.create(mallory, space, { bytes: doc, meta, signers: [{ order: 1 }] }),
+    /notOwner|refused/, // inspect_message turns non-owners away before they cost anything
+  );
+  const shared = icp('canister', 'status', 'signatures', '-i');
+  await assert.rejects(req.create(alice, shared, { bytes: doc, meta, signers: [{ order: 1 }] }));
+  // Bob and Dave sign first, in any order; Carol signs last.
+  sent = await req.create(alice, space, { bytes: doc, meta, signers: [{ order: 1 }, { order: 1 }, { order: 2 }], days: 7 });
+  assert.equal(sent.view.status, 'open');
+  assert.equal(sent.view.chunkCount, 3);
+  assert.equal(sent.view.originalHash, bytesToHex(await sha256(doc)));
+});
+
+const base = 'https://example.app/';
+const links = () => sent.links.map((l) => parseLink(new URL(signLink(base, { space, id: sent.id, ...l, key: sent.key })).hash));
+let [bobL, daveL, carolL] = [];
+await check('links round-trip and keep the key out of the server-visible URL', async () => {
+  [bobL, daveL, carolL] = links();
+  const url = new URL(signLink(base, { space, id: sent.id, ...sent.links[0], key: sent.key }));
+  assert.equal(url.pathname + url.search, '/', 'nothing secret before the #');
+  assert.deepEqual(bobL.key, sent.key);
+  const o = parseLink(new URL(ownerLink(base, { space, id: sent.id, key: sent.key })).hash);
+  assert.equal(o.role, 'owner');
+});
+
+await check('the canister only holds ciphertext', async () => {
+  const raw = await (await req.actor(null, space)).getChunk(sent.id, [{ slot: 0n, secret: bobL.secret }], 0n);
+  const text = Buffer.from(raw.ok).toString('latin1');
+  assert.ok(!text.includes('%PDF') && !text.includes('secret contract'));
+});
+
+await check('a wrong secret or slot is refused', async () => {
+  await assert.rejects(req.open(null, space, sent.id, { slot: 0, secret: randomBytes(24) }, sent.key), code('badLink'));
+  await assert.rejects(req.open(null, space, sent.id, { slot: 1, secret: bobL.secret }, sent.key), code('badLink'));
+  await assert.rejects(req.open(null, space, sent.id, null, sent.key), code('notOwner'));
+});
+
+await check('Bob opens his link before signing in, then signs in: the link binds to him', async () => {
+  const v0 = await req.recordOpen(null, space, sent.id, bobL, sent.key);
+  assert.equal(v0.details.title, 'Lease');
+  assert.equal(v0.yourTurn, true);
+  const v1 = await req.recordOpen(bob, space, sent.id, bobL, sent.key);
+  assert.equal(v1.signers[0].boundTo, bob.getPrincipal().toText());
+});
+
+await check('someone with a forwarded link can no longer read or sign', async () => {
+  await assert.rejects(req.open(mallory, space, sent.id, bobL, sent.key), code('wrongSigner'));
+  await assert.rejects(req.open(null, space, sent.id, bobL, sent.key), code('wrongSigner'));
+  await assert.rejects(req.sign(mallory, space, sent.id, bobL, sent.key, { baseVersion: 0, bytes: stamp(doc, 'mallory') }), code('wrongSigner'));
+});
+
+await check('Carol cannot sign before Bob and Dave', async () => {
+  await assert.rejects(req.sign(carol, space, sent.id, carolL, sent.key, { baseVersion: 0, bytes: stamp(doc, 'carol') }), code('notYourTurn'));
+});
+
+let bobSigned;
+await check('Bob and Dave sign in parallel; the slower one redoes on the new version', async () => {
+  const v = await req.open(bob, space, sent.id, bobL, sent.key);
+  const got = await req.download(bob, space, sent.id, bobL, sent.key, v.chunkCount);
+  assert.deepEqual(got, doc, 'Bob decrypts the exact document');
+  // Dave uploads against version 0 too, but Bob finishes first.
+  const daveView = await req.recordOpen(dave, space, sent.id, daveL, sent.key);
+  bobSigned = stamp(got, 'bob');
+  const rec = await req.sign(bob, space, sent.id, bobL, sent.key, { baseVersion: v.version, bytes: bobSigned });
+  assert.equal(rec.signer, bob.getPrincipal().toText());
+  assert.equal(rec.documentHash, bytesToHex(await sha256(bobSigned)));
+  assert.equal(rec.originalHash, v.originalHash);
+  await assert.rejects(req.sign(dave, space, sent.id, daveL, sent.key, { baseVersion: daveView.version, bytes: stamp(doc, 'dave') }), code('staleVersion'));
+  const v2 = await req.open(dave, space, sent.id, daveL, sent.key);
+  assert.equal(v2.version, 1);
+  const latest = await req.download(dave, space, sent.id, daveL, sent.key, v2.chunkCount);
+  assert.deepEqual(latest, bobSigned, 'Dave gets Bob\'s signed copy');
+  await req.sign(dave, space, sent.id, daveL, sent.key, { baseVersion: 1, bytes: stamp(latest, 'dave') });
+  await assert.rejects(req.sign(bob, space, sent.id, bobL, sent.key, { baseVersion: 2, bytes: bobSigned }), code('alreadySigned'));
+});
+
+let finalBytes;
+await check('Carol signs last and the request completes', async () => {
+  const v = await req.recordOpen(carol, space, sent.id, carolL, sent.key);
+  assert.equal(v.yourTurn, true);
+  const latest = await req.download(carol, space, sent.id, carolL, sent.key, v.chunkCount);
+  finalBytes = stamp(latest, 'carol');
+  await req.sign(carol, space, sent.id, carolL, sent.key, { baseVersion: v.version, bytes: finalBytes });
+  const done = await req.open(alice, space, sent.id, null, sent.key);
+  assert.equal(done.status, 'completed');
+  assert.equal(done.currentHash, bytesToHex(await sha256(finalBytes)));
+  assert.deepEqual(await req.download(alice, space, sent.id, null, sent.key, done.chunkCount), finalBytes);
+});
+
+await check('the audit trail has every step, time-stamped, in order', async () => {
+  const trail = await req.audit(alice, space, sent.id);
+  const kinds = trail.map((e) => e.kind);
+  assert.deepEqual(kinds, ['created', 'sent', 'opened', 'opened', 'signed', 'signed', 'opened', 'signed', 'completed']);
+  for (let i = 1; i < trail.length; i++) assert.ok(trail[i].atNs >= trail[i - 1].atNs);
+  const signedBy = trail.filter((e) => e.kind === 'signed').map((e) => e.by);
+  assert.deepEqual(signedBy, [bob, dave, carol].map((x) => x.getPrincipal().toText()));
+  assert.equal(trail.at(-1).hash, bytesToHex(await sha256(finalBytes)));
+  // Signers can read the trail too; strangers cannot.
+  assert.equal((await req.audit(carol, space, sent.id, carolL)).length, trail.length);
+  await assert.rejects(req.audit(mallory, space, sent.id), code('notOwner'));
+});
+
+await check('Verify finds each signer\'s record by the file fingerprint', async () => {
+  const log = new SignatureLog({ canisterId: space, agentOptions });
+  const recs = await log.findByHash(bytesToHex(await sha256(finalBytes)));
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].signer, carol.getPrincipal().toText());
+  assert.equal((await log.findByHash(bytesToHex(await sha256(bobSigned)))).length, 2, 'as Bob\'s signed file and as Dave\'s original');
+});
+
+await check('the owner lists requests, and can delete the finished document', async () => {
+  const rows = await req.list(alice, space, (id) => (id === sent.id ? sent.key : null));
+  assert.equal(rows[0].status, 'completed');
+  assert.equal(rows[0].details.title, 'Lease');
+  assert.deepEqual(await req.list(mallory, space), []);
+  await req.deleteDocument(alice, space, sent.id);
+  const v = await req.open(alice, space, sent.id, null, sent.key);
+  assert.equal(v.hasDocument, false);
+  assert.equal((await req.audit(alice, space, sent.id)).at(-1).kind, 'documentDeleted');
+});
+
+await check('replacing a link stops the old one; revoking stops all and deletes the document', async () => {
+  const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1 }] });
+  const old = { slot: 0, secret: r.links[0].secret };
+  await req.recordOpen(mallory, space, r.id, old, r.key);
+  const fresh = await req.replaceLink(alice, space, r.id, 0);
+  await assert.rejects(req.open(null, space, r.id, old, r.key), code('badLink'));
+  const v = await req.open(bob, space, r.id, fresh, r.key);
+  assert.equal(v.signers[0].boundTo, null, 'the new link is unbound');
+  await req.revoke(alice, space, r.id);
+  await assert.rejects(req.open(bob, space, r.id, fresh, r.key), code('closed'));
+  assert.equal((await req.open(alice, space, r.id, null, r.key)).hasDocument, false);
+});
+
+await check('a declined request stops', async () => {
+  const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1 }, { order: 2 }] });
+  await req.decline(bob, space, r.id, { slot: 0, secret: r.links[0].secret });
+  assert.equal((await req.open(alice, space, r.id, null, r.key)).status, 'declined');
+  await assert.rejects(req.recordOpen(carol, space, r.id, { slot: 1, secret: r.links[1].secret }, r.key), code('closed'));
+});
+
+await check('a signer can be locked to a known ID', async () => {
+  const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1, expected: carol.getPrincipal() }] });
+  const l = { slot: 0, secret: r.links[0].secret };
+  await assert.rejects(req.recordOpen(mallory, space, r.id, l, r.key), code('wrongSigner'));
+  await req.recordOpen(carol, space, r.id, l, r.key);
+});
+
+await check('each link has a write budget', async () => {
+  const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1 }] });
+  const l = { slot: 0, secret: r.links[0].secret };
+  const results = await Promise.allSettled(Array.from({ length: 125 }, () => req.recordOpen(null, space, r.id, l, r.key)));
+  const limited = results.filter((x) => x.status === 'rejected' && x.reason.code === 'rateLimited').length;
+  assert.equal(limited, 5, `${limited} calls were limited`);
+});
+
+console.log(`\n${passed} checks passed.\n\nInstructions per update call (local replica):`);
+for (const c of await req.callCosts(space)) {
+  console.log(`  ${c.method.padEnd(15)} ${String(c.calls).padStart(4)} calls  avg ${(c.avg / 1e6).toFixed(2).padStart(6)}M  max ${(c.max / 1e6).toFixed(2).padStart(6)}M`);
+}

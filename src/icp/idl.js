@@ -21,7 +21,107 @@ export const idlFactory = ({ IDL }) => {
   const ProfileError = IDL.Variant({ notOwner: IDL.Null, tooLarge: IDL.Record({ maxBytes: IDL.Nat }), badMime: IDL.Null });
   const ClaimError = IDL.Variant({ alreadyOwned: IDL.Principal, notController: IDL.Null });
   const RegisterError = IDL.Variant({ anonymousCaller: IDL.Null, notYourSpace: IDL.Null, unreachable: IDL.Text });
+  // Send for signature (see backend/src/mixins/Requests.mo).
+  const LinkAuth = IDL.Record({ slot: IDL.Nat, secret: IDL.Vec(IDL.Nat8) });
+  const Status = IDL.Variant({ draft: IDL.Null, open: IDL.Null, completed: IDL.Null, declined: IDL.Null, revoked: IDL.Null, expired: IDL.Null });
+  const SlotView = IDL.Record({
+    slot: IDL.Nat,
+    order: IDL.Nat,
+    state: IDL.Variant({ pending: IDL.Null, signed: IDL.Null, declined: IDL.Null }),
+    at: IDL.Opt(IDL.Int),
+    by: IDL.Opt(IDL.Principal),
+    hash: IDL.Opt(IDL.Vec(IDL.Nat8)),
+    boundTo: IDL.Opt(IDL.Principal),
+    opened: IDL.Bool,
+  });
+  const RequestView = IDL.Record({
+    id: IDL.Nat,
+    status: Status,
+    createdAt: IDL.Int,
+    expiresAt: IDL.Int,
+    originalHash: IDL.Vec(IDL.Nat8),
+    currentHash: IDL.Vec(IDL.Nat8),
+    version: IDL.Nat,
+    size: IDL.Nat,
+    chunkCount: IDL.Nat,
+    hasDocument: IDL.Bool,
+    meta: IDL.Vec(IDL.Nat8),
+    signers: IDL.Vec(SlotView),
+    you: IDL.Opt(IDL.Nat),
+    yourTurn: IDL.Bool,
+  });
+  const RequestSummary = IDL.Record({
+    id: IDL.Nat,
+    status: Status,
+    createdAt: IDL.Int,
+    expiresAt: IDL.Int,
+    signed: IDL.Nat,
+    signers: IDL.Nat,
+    meta: IDL.Vec(IDL.Nat8),
+  });
+  const RequestError = IDL.Variant({
+    notOwner: IDL.Null,
+    notFound: IDL.Null,
+    badLink: IDL.Null,
+    expired: IDL.Null,
+    closed: IDL.Null,
+    notYourTurn: IDL.Null,
+    alreadySigned: IDL.Null,
+    wrongSigner: IDL.Null,
+    signInRequired: IDL.Null,
+    staleVersion: IDL.Record({ current: IDL.Nat }),
+    incomplete: IDL.Record({ missing: IDL.Nat }),
+    tooLarge: IDL.Record({ maxBytes: IDL.Nat }),
+    rateLimited: IDL.Record({ retryAfterSeconds: IDL.Nat }),
+    invalid: IDL.Text,
+  });
+  const EventKind = IDL.Variant({
+    created: IDL.Null,
+    sent: IDL.Null,
+    opened: IDL.Null,
+    viewed: IDL.Null,
+    signed: IDL.Null,
+    declined: IDL.Null,
+    completed: IDL.Null,
+    revoked: IDL.Null,
+    linkReplaced: IDL.Null,
+    extended: IDL.Null,
+    documentDeleted: IDL.Null,
+  });
+  const Event = IDL.Record({
+    at: IDL.Int,
+    kind: EventKind,
+    slot: IDL.Opt(IDL.Nat),
+    by: IDL.Opt(IDL.Principal),
+    hash: IDL.Opt(IDL.Vec(IDL.Nat8)),
+    version: IDL.Nat,
+  });
+  const NewRequest = IDL.Record({
+    originalHash: IDL.Vec(IDL.Nat8),
+    size: IDL.Nat,
+    chunkCount: IDL.Nat,
+    meta: IDL.Vec(IDL.Nat8),
+    expiresAt: IDL.Int,
+    signers: IDL.Vec(IDL.Record({ order: IDL.Nat, secretHash: IDL.Vec(IDL.Nat8), expected: IDL.Opt(IDL.Principal) })),
+  });
+  const CallCost = IDL.Record({ method: IDL.Text, calls: IDL.Nat, totalInstructions: IDL.Nat, maxInstructions: IDL.Nat });
+  const R = (ok) => IDL.Variant({ ok, err: RequestError });
   return IDL.Service({
+    createRequest: IDL.Func([NewRequest], [R(IDL.Nat)], []),
+    putChunk: IDL.Func([IDL.Nat, IDL.Opt(LinkAuth), IDL.Nat, IDL.Nat, IDL.Vec(IDL.Nat8)], [R(IDL.Null)], []),
+    sendRequest: IDL.Func([IDL.Nat], [R(RequestView)], []),
+    revokeRequest: IDL.Func([IDL.Nat], [R(IDL.Null)], []),
+    replaceLink: IDL.Func([IDL.Nat, IDL.Nat, IDL.Vec(IDL.Nat8)], [R(IDL.Null)], []),
+    extendRequest: IDL.Func([IDL.Nat, IDL.Int], [R(IDL.Null)], []),
+    deleteDocument: IDL.Func([IDL.Nat], [R(IDL.Null)], []),
+    listRequests: IDL.Func([IDL.Nat, IDL.Nat], [IDL.Vec(RequestSummary)], ['query']),
+    openRequest: IDL.Func([IDL.Nat, IDL.Opt(LinkAuth)], [R(RequestView)], ['query']),
+    getChunk: IDL.Func([IDL.Nat, IDL.Opt(LinkAuth), IDL.Nat], [R(IDL.Vec(IDL.Nat8))], ['query']),
+    auditTrail: IDL.Func([IDL.Nat, IDL.Opt(LinkAuth)], [R(IDL.Vec(Event))], ['query']),
+    recordOpen: IDL.Func([IDL.Nat, LinkAuth], [R(RequestView)], []),
+    signRequest: IDL.Func([IDL.Nat, LinkAuth, IDL.Nat, IDL.Vec(IDL.Nat8)], [R(Attestation)], []),
+    declineRequest: IDL.Func([IDL.Nat, LinkAuth], [R(IDL.Null)], []),
+    callCosts: IDL.Func([], [IDL.Vec(CallCost)], ['query']),
     attest: IDL.Func([IDL.Vec(IDL.Nat8), IDL.Opt(IDL.Vec(IDL.Nat8))], [IDL.Variant({ ok: Attestation, err: AttestError })], []),
     getAttestation: IDL.Func([IDL.Nat], [IDL.Opt(Attestation)], ['query']),
     findByHash: IDL.Func([IDL.Vec(IDL.Nat8), IDL.Nat, IDL.Nat], [IDL.Vec(Attestation)], ['query']),

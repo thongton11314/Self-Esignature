@@ -3,25 +3,128 @@ type Stats =
    signers: nat;
    total: nat;
  };
-type Result_3 = 
+type SlotView = 
+ record {
+   at: opt int;
+   boundTo: opt principal;
+   by: opt principal;
+   hash: opt blob;
+   opened: bool;
+   order: nat;
+   slot: nat;
+   state: variant {
+            declined;
+            pending;
+            signed;
+          };
+ };
+type Result_9 = 
  variant {
    err: AttestError;
    ok: Attestation;
  };
-type Result_2 = 
+type Result_8 = 
+ variant {
+   err: RequestError;
+   ok: vec Event;
+ };
+type Result_7 = 
  variant {
    err: ClaimError;
    ok: principal;
  };
-type Result_1 = 
+type Result_6 = 
+ variant {
+   err: RequestError;
+   ok: nat;
+ };
+type Result_5 = 
+ variant {
+   err: RequestError;
+   ok: blob;
+ };
+type Result_4 = 
  variant {
    err: RegisterError;
    ok;
  };
-type Result = 
+type Result_3 = 
+ variant {
+   err: RequestError;
+   ok;
+ };
+type Result_2 = 
+ variant {
+   err: RequestError;
+   ok: RequestView;
+ };
+type Result_1 = 
  variant {
    err: ProfileError;
    ok;
+ };
+type Result = 
+ variant {
+   err: RequestError;
+   ok: Attestation;
+ };
+type RequestView = 
+ record {
+   chunkCount: nat;
+   createdAt: int;
+   currentHash: blob;
+   expiresAt: int;
+   hasDocument: bool;
+   id: nat;
+   meta: blob;
+   originalHash: blob;
+   signers: vec SlotView;
+   size: nat;
+   status: variant {
+             completed;
+             declined;
+             draft;
+             expired;
+             open;
+             revoked;
+           };
+   version: nat;
+   you: opt nat;
+   yourTurn: bool;
+ };
+type RequestSummary = 
+ record {
+   createdAt: int;
+   expiresAt: int;
+   id: nat;
+   meta: blob;
+   signed: nat;
+   signers: nat;
+   status: variant {
+             completed;
+             declined;
+             draft;
+             expired;
+             open;
+             revoked;
+           };
+ };
+type RequestError = 
+ variant {
+   alreadySigned;
+   badLink;
+   closed;
+   expired;
+   incomplete: record {missing: nat;};
+   invalid: text;
+   notFound;
+   notOwner;
+   notYourTurn;
+   rateLimited: record {retryAfterSeconds: nat;};
+   signInRequired;
+   staleVersion: record {current: nat;};
+   tooLarge: record {maxBytes: nat;};
+   wrongSigner;
  };
 type RegisterError = 
  variant {
@@ -34,6 +137,26 @@ type ProfileError =
    badMime;
    notOwner;
    tooLarge: record {maxBytes: nat;};
+ };
+type NewSigner = 
+ record {
+   expected: opt principal;
+   order: nat;
+   secretHash: blob;
+ };
+type NewRequest = 
+ record {
+   chunkCount: nat;
+   expiresAt: int;
+   meta: blob;
+   originalHash: blob;
+   signers: vec NewSigner;
+   size: nat;
+ };
+type LinkAuth = 
+ record {
+   secret: blob;
+   slot: nat;
  };
 type Info = 
  record {
@@ -53,10 +176,40 @@ type Image =
    mime: text;
    updatedAt: int;
  };
+type EventKind = 
+ variant {
+   completed;
+   created;
+   declined;
+   documentDeleted;
+   extended;
+   linkReplaced;
+   opened;
+   revoked;
+   sent;
+   signed;
+   viewed;
+ };
+type Event = 
+ record {
+   at: int;
+   by: opt principal;
+   hash: opt blob;
+   kind: EventKind;
+   slot: opt nat;
+   version: nat;
+ };
 type ClaimError = 
  variant {
    alreadyOwned: principal;
    notController;
+ };
+type CallCost = 
+ record {
+   calls: nat;
+   maxInstructions: nat;
+   method: text;
+   totalInstructions: nat;
  };
 type Attestation = 
  record {
@@ -76,29 +229,67 @@ type AttestError =
 service : {
   /// Record that the caller signed the file with SHA-256 `documentHash`.
   /// Signing the same file again returns the existing record.
-  attest: (documentHash: blob, originalHash: opt blob) -> (Result_3);
+  attest: (documentHash: blob, originalHash: opt blob) -> (Result_9);
+  /// Every event of the request, oldest first. Free (query).
+  auditTrail: (id: nat, link: opt LinkAuth) -> (Result_8) query;
+  /// Instructions used per update method since the last upgrade.
+  callCosts: () -> (vec CallCost) query;
   /// Makes the calling controller the owner. Run once, right after a person
   /// installs their own space; a canister nobody claims stays a shared log.
-  claim: () -> (Result_2);
+  claim: () -> (Result_7);
+  /// Start a request (draft). Upload the encrypted document with `putChunk`, then `sendRequest`.
+  createRequest: (req: NewRequest) -> (Result_6);
+  /// The signer refuses to sign. The request stops; the owner can send a new one.
+  declineRequest: (id: nat, link: LinkAuth) -> (Result_3);
+  /// Deletes the encrypted document of a finished request to free space.
+  /// The audit trail and signature records stay.
+  deleteDocument: (id: nat) -> (Result_3);
+  extendRequest: (id: nat, expiresAt: int) -> (Result_3);
   /// Every record naming this SHA-256 as the signed file or as the original, oldest first.
   findByHash: (hash: blob, offset: nat, limit: nat) ->
    (vec Attestation) query;
   getAttestation: (id: nat) -> (opt Attestation) query;
+  /// One chunk of the current encrypted version. Free (query).
+  getChunk: (id: nat, link: opt LinkAuth, index: nat) -> (Result_5) query;
   /// The owner's saved image. Only the owner can read it.
   getImage: (kind: ImageKind) -> (opt Image) query;
   info: () -> (Info) query;
   listBySigner: (signer: principal, offset: nat, limit: nat) ->
    (vec Attestation) query;
+  /// The owner's requests, newest first.
+  listRequests: (offset: nat, limit: nat) -> (vec RequestSummary) query;
   mySpace: () -> (opt principal) query;
+  /// The request as the owner (link = null) or a signer sees it. Free (query).
+  openRequest: (id: nat, link: opt LinkAuth) -> (Result_2) query;
   owner: () -> (opt principal) query;
+  /// Upload one chunk of ciphertext. The owner fills a draft (link = null);
+  /// a signer uploads their signed version (with their link) before `signRequest`.
+  /// Index 0 starts a new upload.
+  putChunk: (id: nat, link: opt LinkAuth, index: nat, total: nat, data:
+   blob) -> (Result_3);
+  /// Logs that a signer opened their link. The first signed-in ID to open it
+  /// is bound to it. Repeat views are logged at most every 10 minutes.
+  recordOpen: (id: nat, link: LinkAuth) -> (Result_2);
   /// Remembers the caller's own space so they find it again on any device.
   /// The space must name the caller as its owner.
-  registerSpace: (space: principal) -> (Result_1);
+  registerSpace: (space: principal) -> (Result_4);
+  /// Replaces one signer's link, e.g. if it was sent to the wrong person.
+  /// The old link stops working at once.
+  replaceLink: (id: nat, slot: nat, secretHash: blob) -> (Result_3);
+  /// Stops a request: links stop working and the encrypted document is deleted.
+  /// The audit trail stays.
+  revokeRequest: (id: nat) -> (Result_3);
+  /// Opens a draft whose document is fully uploaded. Links work from now on.
+  sendRequest: (id: nat) -> (Result_2);
   /// Save, replace (?image) or delete (null) the owner's signature or initials.
   setImage: (kind: ImageKind, image: opt record {
                                            data: blob;
                                            mime: text;
-                                         }) -> (Result);
+                                         }) -> (Result_1);
+  /// Signs: the uploaded version becomes the current document, and the
+  /// caller's signature is recorded with the fingerprint of what they signed.
+  signRequest: (id: nat, link: LinkAuth, baseVersion: nat, signedHash:
+   blob) -> (Result);
   spaceOf: (user: principal) -> (opt principal) query;
   stats: () -> (Stats) query;
   whoami: () -> (principal) query;

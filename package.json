@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "icp:test": "node scripts/icp-smoke-test.mjs",
     "icp:space-test": "node scripts/icp-space-test.mjs",
+    "icp:requests-test": "node scripts/icp-requests-test.mjs",
     "build:space": "node scripts/build-space.mjs"
   },
   "repository": {
