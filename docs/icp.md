@@ -95,24 +95,87 @@ no wallet, tokens or account beyond Internet Identity.
    # or: icp cycles mint --cycles 4.5t -n ic
    icp cycles balance -n ic
    ```
-3. **Deploy.**
+3. **Find your own Internet Identity principal** (see the next section for
+   step-by-step instructions). It makes you an owner of the app alongside the
+   deploy identity, so you can top up and manage it from any browser.
+4. **Deploy, with yourself as an owner.**
    ```bash
-   icp deploy -e ic
+   OWNER_PRINCIPAL=<your-principal> npm run deploy:ic
    ```
-   It prints `https://<app-canister-id>.icp.net`. Note both canister IDs
-   (`icp canister status signatures -e ic -i`, `icp canister status app -e ic -i`).
-4. **Add a backup controller** (strongly recommended), and give the canisters a
-   longer safety margin before they freeze:
+   This runs `icp deploy -e ic`, adds your principal as a controller of both
+   shared canisters (`signatures` and `app`), then checks it is listed and
+   prints both canister IDs. It refuses to run without a principal, and it
+   rejects an account ID, a canister ID or the anonymous ID pasted by mistake.
+   The deploy identity stays a controller too, so code upgrades still work.
+   Then give the canisters a longer safety margin before they freeze:
    ```bash
-   icp canister settings update signatures --add-controller <backup-principal> -e ic
    icp canister settings update signatures --freezing-threshold 7776000 -e ic
+   icp canister settings update app --freezing-threshold 7776000 -e ic
    ```
-5. **Keep it topped up.** Check now and then with
+   The app prints `https://<app-canister-id>.icp.net`.
+5. **Keep it topped up.** The NNS app does this without the command line (see
+   below), or check now and then with
    `icp canister status signatures -e ic` and top up with
    `icp canister top-up signatures --amount 1t -e ic`. Estimated running cost:
    hosting the app is around USD 0.10 a month; each signature record costs a
    tiny fraction of a cent to write and about 150 bytes to keep, so 1 million
    signatures is roughly USD 30 to 100 to write and under USD 1 a month to store.
+
+## Make your Internet Identity an owner of the app
+
+A canister's **controllers** can top it up, change its settings and replace its
+code. A deploy key on one computer is a fragile only owner, so add your own
+Internet Identity (passkey, or Google, Apple or Microsoft sign-in) as a second
+controller of the shared canisters.
+
+**Get your principal.** Internet Identity gives you a different principal on
+each website, so use the one the NNS app shows: that is the app where you will
+manage the canisters.
+
+1. Open https://nns.ic0.app and choose **Sign in with Internet Identity**.
+2. Sign in the way you normally do, for example **Continue with Google** with
+   your usual Google account. If you already have an Internet Identity, choose it;
+   do not create a new one.
+3. Open the account menu at the top right (or **Settings**) and copy
+   **Principal ID**. It looks like `xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx-xxx`
+   (63 characters). Do not copy the **Account ID** (a long hex string without
+   dashes) or any canister ID.
+
+Your principal is not a secret, but keep it out of the repository: pass it on the
+command line each time (`OWNER_PRINCIPAL=...`), never in a committed file.
+
+**Add it.** Deploy with `OWNER_PRINCIPAL=<your-principal> npm run deploy:ic` as
+above. On canisters that are already deployed, add yourself without redeploying:
+```bash
+OWNER_PRINCIPAL=<your-principal> npm run deploy:ic -- --skip-deploy
+```
+
+**Check it worked**, either way:
+
+- From the command line, which changes nothing:
+  ```bash
+  OWNER_PRINCIPAL=<your-principal> npm run deploy:ic -- --check
+  ```
+  It prints `OK` for `signatures` and `app`, or `MISSING` and exits with an error.
+- In the NNS app: open **Canisters**, choose **Link Canister** and paste the
+  `signatures` canister ID, then do the same for `app`. Each canister page
+  lists its controllers; your principal must be among them. From there you can
+  also **Add Cycles** (paid from ICP in your NNS account) and add or remove
+  controllers, from any device you can sign in on.
+
+**What this does and does not grant.**
+
+- Only you and the deploy identity control the shared canisters. People who
+  sign in to use the app never become controllers: each signer has only their
+  own records, and a signer's own space is a separate canister that only that
+  person controls. Nothing in the app adds anyone else to the shared canisters.
+- Becoming a controller does not turn the free community canister into your
+  space. Do not call `claim()` on the shared `signatures` canister from either
+  identity: that would make it a single-owner space and close it to everyone else.
+- Upgrading the code still needs `icp deploy` from a computer with the deploy
+  identity, unless you later deploy with an identity you hold there.
+- Keep at least two controllers. If you ever remove the deploy identity, keep a
+  backup of the one you remove first, or you lose the ability to upgrade.
 
 ## One ID per person on every copy of the app: the derivation origin
 
@@ -154,6 +217,7 @@ hands the page the `signatures` canister ID in its `ic_env` cookie.
 | `VITE_II_DERIVATION_ORIGIN` | build | The fixed origin principals derive from |
 | `VITE_II_AUTHORIZE_URL` | build | Only for a local Internet Identity (`http://id.ai.localhost:8000/authorize`) |
 | `II_ALTERNATIVE_ORIGINS` | build (ICP copy) | Origins allowed to derive from this one |
+| `OWNER_PRINCIPAL` | `npm run deploy:ic` | Your Internet Identity principal from the NNS app, added as a controller of `signatures` and `app` |
 
 ## Canister interface
 

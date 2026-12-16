@@ -8,6 +8,7 @@
     "prebuild": "node scripts/copy-pdfjs-assets.mjs",
     "build": "vite build",
     "preview": "vite preview",
+    "deploy:ic": "node scripts/deploy-ic.mjs",
     "icp:test": "node scripts/icp-smoke-test.mjs",
     "icp:space-test": "node scripts/icp-space-test.mjs",
     "icp:requests-test": "node scripts/icp-requests-test.mjs",
