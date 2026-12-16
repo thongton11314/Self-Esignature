@@ -23,7 +23,17 @@ const state = {
   armed: null,
   selected: null,
   nextId: 1,
+  // 'self': sign it yourself. 'prepare': place fields for other signers.
+  // 'sign': fill your own fields on a document someone sent you.
+  mode: 'self',
+  assignee: 0, // prepare: the signer new fields belong to
+  signers: [], // prepare/sign: [{ name, color }]
+  you: null, // sign: your signer slot
 };
+/** Filled in by the send-for-signature module when it loads. */
+const hooks = {};
+const SIGNER_COLORS = ['#1f4fd1', '#b3261e', '#1b7f3b', '#8e24aa', '#c25e00', '#00838f'];
+const FIELD_LABEL = { signature: 'Signature', initials: 'Initials', name: 'Name', date: 'Date', text: 'Text', check: 'Check' };
 
 const pagesEl = $('#pages');
 const viewer = $('#viewer');
@@ -47,7 +57,9 @@ async function openFile(file) {
   }
 }
 
-async function loadPdf(bytes, name) {
+async function loadPdf(bytes, name, { mode = 'self' } = {}) {
+  if (mode === 'self' && state.mode !== 'self') hooks.leave?.();
+  state.mode = mode;
   // pdf.js takes ownership of the buffer it is given, so hand it a copy.
   const pdf = await pdfjs.getDocument({
     data: bytes.slice(),
@@ -57,7 +69,7 @@ async function loadPdf(bytes, name) {
     wasmUrl: `${ASSETS}wasm/`,
   }).promise;
 
-  state.pdf?.destroy();
+  state.pdf?.loadingTask?.destroy();
   state.pdf = pdf;
   state.bytes = bytes;
   state.fileName = name;
@@ -87,7 +99,7 @@ async function loadPdf(bytes, name) {
   }
 
   $('#empty').hidden = true;
-  $('#tools').hidden = false;
+  $('#tools').hidden = mode === 'sign';
   $('#finishBtn').disabled = false;
   document.title = `${name} · Self e-Signature`;
   layoutPages();
@@ -173,6 +185,7 @@ async function onLayerClick(e, p) {
     return;
   }
   const tool = state.armed;
+  if (state.mode === 'prepare') return placeForSigner(e, p, tool);
   const r = p.layer.getBoundingClientRect();
   const px = e.clientX - r.left;
   const py = e.clientY - r.top;
@@ -218,6 +231,91 @@ async function onLayerClick(e, p) {
   if (['text', 'name'].includes(tool) && !value) field.el.querySelector('input').focus();
 }
 
+/** Prepare mode: a placeholder that one signer fills in later. */
+function placeForSigner(e, p, tool) {
+  const r = p.layer.getBoundingClientRect();
+  const W = r.width;
+  const H = r.height;
+  const size = {
+    signature: [0.3 * W, 0.1 * W],
+    initials: [0.1 * W, 0.05 * W],
+    check: [0.025 * H, 0.025 * H],
+  }[tool] ?? [W * (tool === 'text' ? 0.3 : 0.18), H * 0.024];
+  const [wpx, hpx] = [Math.min(size[0], W), Math.min(size[1], H)];
+  const field = {
+    id: state.nextId++,
+    type: tool,
+    page: p.num,
+    x: clamp((e.clientX - r.left - wpx / 2) / W, 0, 1 - wpx / W),
+    y: clamp((e.clientY - r.top - hpx / 2) / H, 0, 1 - hpx / H),
+    w: wpx / W,
+    h: hpx / H,
+    value: '',
+    signer: state.assignee,
+  };
+  state.fields.push(field);
+  mountField(field);
+  arm(null);
+  select(field);
+}
+
+/** A field that belongs to a signer of a request (prepare or sign mode). */
+function mountSignerField(f, el) {
+  const who = state.signers[f.signer] ?? { name: `Signer ${f.signer + 1}`, color: SIGNER_COLORS[0] };
+  el.style.setProperty('--c', who.color);
+  el.classList.add('field-ph');
+  const label = () => {
+    const span = document.createElement('span');
+    span.className = 'ph';
+    span.append(FIELD_LABEL[f.type] || f.type, Object.assign(document.createElement('small'), { textContent: who.name }));
+    return span;
+  };
+  if (state.mode === 'prepare') {
+    el.appendChild(label());
+    return true; // movable, like any field
+  }
+  // Sign mode: only your own fields are shown, and they are filled, not moved.
+  el.classList.add('field-mine');
+  const show = () => {
+    el.replaceChildren();
+    if ((f.type === 'signature' || f.type === 'initials') && f.value?.dataUrl) {
+      el.appendChild(Object.assign(document.createElement('img'), { src: f.value.dataUrl, alt: f.type }));
+    } else if (f.type === 'check' && f.value) {
+      el.innerHTML = CHECK_SVG;
+    } else if (['text', 'name', 'date'].includes(f.type)) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = f.value || '';
+      input.placeholder = `${FIELD_LABEL[f.type]} (${who.name})`;
+      input.setAttribute('aria-label', f.type);
+      input.addEventListener('input', () => {
+        f.value = input.value;
+        if (f.type === 'name') store.set('name', input.value.trim());
+      });
+      el.appendChild(input);
+    } else {
+      const l = label();
+      l.firstChild.textContent = { check: 'Tap to check', signature: 'Tap to sign', initials: 'Tap for initials' }[f.type];
+      el.appendChild(l);
+    }
+    el.classList.toggle('filled', !!f.value);
+  };
+  if (f.type === 'name' && !f.value) f.value = store.get('name') || '';
+  if (f.type === 'date' && !f.value) f.value = new Date().toLocaleDateString();
+  el.addEventListener('click', async (ev) => {
+    ev.stopPropagation();
+    if (f.type === 'check') f.value = f.value ? '' : 'x';
+    else if (f.type === 'signature' || f.type === 'initials') {
+      const sig = await getSignature(f.type, { forceNew: !!f.value });
+      if (!sig) return;
+      f.value = sig;
+    } else return;
+    show();
+  });
+  show();
+  return false;
+}
+
 // ----------------------------------------------------------------- fields
 function pageOf(field) {
   return state.pages[field.page - 1];
@@ -238,7 +336,12 @@ function mountField(f) {
   el.dataset.id = f.id;
   f.el = el;
 
-  if (f.type === 'signature' || f.type === 'initials') {
+  if (f.signer !== undefined) {
+    const movable = mountSignerField(f, el);
+    positionField(f);
+    pageOf(f).layer.appendChild(el);
+    if (!movable) return;
+  } else if (f.type === 'signature' || f.type === 'initials') {
     const img = document.createElement('img');
     img.alt = f.type;
     img.src = f.value.dataUrl;
@@ -288,8 +391,10 @@ function mountField(f) {
   });
   el.addEventListener('click', (e) => e.stopPropagation());
 
-  positionField(f);
-  pageOf(f).layer.appendChild(el);
+  if (f.signer === undefined) {
+    positionField(f);
+    pageOf(f).layer.appendChild(el);
+  }
 }
 
 function handle(cls, text, label) {
@@ -371,7 +476,7 @@ function removeField(f) {
 
 document.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || $('dialog[open]')) return;
-  if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected && state.mode !== 'sign') {
     e.preventDefault();
     removeField(state.selected);
   } else if (e.key === 'Escape') {
@@ -417,6 +522,7 @@ function outFileName() {
 
 $('#finishBtn').addEventListener('click', () => {
   if (!state.pdf) return;
+  if (state.mode !== 'self') return hooks.finish?.();
   select(null);
   lastOutput = null;
   $('#finishResult').hidden = true;
@@ -570,6 +676,10 @@ async function setupIcp() {
   account = await import('./account.js');
   account.setupAccount(icp, { onStateChange: renderIcp });
   renderIcp();
+  const requests = await import('./requests.js');
+  requests.setupRequests(icp, account, {
+    state, hooks, loadPdf, mountField, arm, select, layoutPages, getSignature, verifyUrl, SIGNER_COLORS,
+  });
   const signIn = (provider) =>
     // Straight from the click, so the browser lets Internet Identity open.
     icp.signIn(provider).then(
@@ -669,4 +779,4 @@ $('#verifyInput').addEventListener('change', (e) => {
 });
 
 // Expose a tiny hook for automated tests.
-window.__esign = { state, initialsOf, icpReady, account: () => account };
+window.__esign = { state, hooks, initialsOf, icpReady, account: () => account };

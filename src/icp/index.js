@@ -6,6 +6,7 @@ import { safeGetCanisterEnv } from '@icp-sdk/core/agent/canister-env';
 import { Principal } from '@icp-sdk/core/principal';
 import { SignatureLog } from './log.js';
 import { Spaces, MIN_CREATE, LEDGER_FEE, CREATION_FEE, T } from './space.js';
+import { Requests } from './requests.js';
 
 const II_CANISTER = 'rdmx6-jaaaa-aaaaa-aaadq-cai';
 const SPACE_KEY = 'self-esign:v1:space:';
@@ -57,6 +58,8 @@ export function createIcp() {
   const api = {
     sharedId,
     spaces,
+    /** Send for signature (lives in the owner's space). */
+    requests: new Requests({ agentOptions }),
     local,
     T,
     MIN_CREATE,

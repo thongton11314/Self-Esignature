@@ -24,6 +24,7 @@
         <button id="mySigBtn" class="btn" type="button">My signature</button>
         <button id="verifyBtn" class="btn" type="button" hidden title="Check who signed a PDF on the Internet Computer">Verify</button>
         <button id="accountBtn" class="btn account-btn" type="button" hidden><span class="av" id="accountAvatar">?</span><span id="accountLabel">Sign in</span></button>
+        <button id="sendBtn" class="btn" type="button" hidden disabled title="Ask other people to sign this document">Send for signature</button>
         <button id="finishBtn" class="btn primary" type="button" disabled>Finish</button>
       </div>
     </header>
@@ -37,6 +38,27 @@
       <button class="tool" data-tool="check" type="button"><span class="ti">✔</span>Check</button>
       <span id="hint" class="hint">Pick a field, then tap the page where it goes.</span>
     </nav>
+
+    <!-- Send for signature: who signs, and whose field you are placing -->
+    <nav id="signersBar" class="signers-bar" hidden aria-label="Signers">
+      <span class="sb-label">Fields for</span>
+      <div id="signerChips" class="chips"></div>
+      <button type="button" class="btn small" id="addSigner">+ Signer</button>
+      <label class="check-row sb-order"><input type="checkbox" id="anyOrder" /> Any order</label>
+      <span class="spacer"></span>
+      <button type="button" class="btn small" id="prepCancel">Cancel</button>
+      <button type="button" class="btn small primary" id="prepSend">Send…</button>
+    </nav>
+
+    <!-- Someone sent you this document to sign -->
+    <div id="signBanner" class="sign-banner" hidden>
+      <div id="signBannerText" class="sb-text"></div>
+      <div class="sb-actions">
+        <button type="button" class="btn small" id="signAudit">Audit trail</button>
+        <button type="button" class="btn small" id="signDecline">Decline</button>
+        <button type="button" class="btn small primary" id="signGo">Sign</button>
+      </div>
+    </div>
 
     <main id="viewer">
       <section id="empty" class="empty">
@@ -218,6 +240,7 @@
             <button type="button" class="btn" id="spaceEditSig">Change my signature</button>
             <button type="button" class="btn" id="spaceDelSig">Delete it</button>
           </div>
+          <button type="button" class="btn" id="spaceRequests">Sent for signature</button>
           <div id="spaceMsg" class="result" hidden></div>
         </section>
 
@@ -225,6 +248,70 @@
           <button type="button" class="btn ghost" id="acctSignOut" hidden>Sign out</button>
           <span class="spacer"></span>
           <button type="button" class="btn" id="acctClose">Close</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Send for signature: details, expiry, then the links -->
+    <dialog id="sendDialog" class="dialog">
+      <form method="dialog" class="dialog-body">
+        <h2>Send for signature</h2>
+        <div id="sendForm">
+          <label class="field-label">Title
+            <input id="sendTitle" class="input" type="text" />
+          </label>
+          <div id="sendSigners" class="send-signers"></div>
+          <label class="field-label">Links work for
+            <select id="sendDays" class="input">
+              <option value="3">3 days</option>
+              <option value="7">7 days</option>
+              <option value="14" selected>14 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+          <label class="check-row"><input type="checkbox" id="sendCert" checked /> Add a certificate page with the audit trail when everyone has signed</label>
+          <details class="why">
+            <summary>Who can see the document?</summary>
+            <ul class="small">
+              <li>It is encrypted on this device before it leaves. Your space on the Internet Computer only keeps the scrambled copy.</li>
+              <li>The key is only in the links, after the <code>#</code>, which browsers never send to any server.</li>
+              <li>The first person to sign in on a link owns it. A forwarded link can't be used by anyone else after that.</li>
+              <li>Anyone holding a link before then could open the document, so send each link only to its signer. You can replace a link or stop the request at any time.</li>
+            </ul>
+          </details>
+        </div>
+        <div id="sendProgress" class="result" hidden></div>
+        <div id="sendLinks" class="send-links" hidden></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="sendClose">Cancel</button>
+          <button type="button" class="btn primary" id="sendGo">Encrypt and send</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Requests you sent -->
+    <dialog id="requestsDialog" class="dialog wide">
+      <div class="dialog-body">
+        <h2 id="reqTitle">Sent for signature</h2>
+        <div id="reqList" class="req-list"></div>
+        <div id="reqDetail" class="req-detail" hidden></div>
+        <div id="reqMsg" class="result" hidden></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="reqBack" hidden>All requests</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="reqClose">Close</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Audit trail of one request -->
+    <dialog id="auditDialog" class="dialog wide">
+      <div class="dialog-body">
+        <h2>Audit trail</h2>
+        <p class="small muted">Each step is time-stamped by the Internet Computer and kept in the sender's own space. It can't be edited or deleted.</p>
+        <ol id="auditList" class="audit-list"></ol>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="auditClose">Close</button>
         </div>
       </div>
     </dialog>
