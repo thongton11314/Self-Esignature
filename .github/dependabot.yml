@@ -1,0 +1,22 @@
+# Weekly dependency update PRs. CI must pass before they can merge.
+version: 2
+updates:
+  - package-ecosystem: npm
+    labels: ["dependencies", "area: frontend"]
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: cargo
+    labels: ["dependencies", "area: canister"]
+    directory: /backend
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: cargo
+    labels: ["dependencies", "area: seal"]
+    directory: /seal
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    labels: ["dependencies", "area: infra"]
+    directory: /
+    schedule: { interval: weekly }
