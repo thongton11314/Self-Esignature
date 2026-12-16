@@ -1,105 +1,274 @@
-type Stats = 
- record {
-   signers: nat;
-   total: nat;
- };
-type Result_3 = 
- variant {
-   err: AttestError;
-   ok: Attestation;
- };
-type Result_2 = 
- variant {
-   err: ClaimError;
-   ok: principal;
- };
-type Result_1 = 
- variant {
-   err: RegisterError;
-   ok;
- };
-type Result = 
- variant {
-   err: ProfileError;
-   ok;
- };
-type RegisterError = 
- variant {
-   anonymousCaller;
-   notYourSpace;
-   unreachable: text;
- };
-type ProfileError = 
- variant {
-   badMime;
-   notOwner;
-   tooLarge: record {maxBytes: nat;};
- };
-type Info = 
- record {
-   hasSignature: bool;
-   owner: opt principal;
-   signers: nat;
-   total: nat;
- };
-type ImageKind = 
- variant {
-   initials;
-   signature;
- };
-type Image = 
- record {
-   data: blob;
-   mime: text;
-   updatedAt: int;
- };
-type ClaimError = 
- variant {
-   alreadyOwned: principal;
-   notController;
- };
-type Attestation = 
- record {
-   documentHash: blob;
-   id: nat;
-   originalHash: opt blob;
-   signer: principal;
-   timestamp: int;
- };
-type AttestError = 
- variant {
-   anonymousCaller;
-   invalidHash: text;
-   notOwner;
-   rateLimited: record {retryAfterSeconds: nat;};
- };
+type AttestError = variant {
+  anonymousCaller;
+  invalidHash : text;
+  rateLimited : record { retryAfterSeconds : nat };
+  notOwner;
+};
+// "This Internet Identity signed this file at this time."
+type Attestation = record {
+  id : nat;
+  documentHash : blob;
+  originalHash : opt blob;
+  timestamp : int;
+  signer : principal;
+};
+type CallCost = record {
+  method : text;
+  maxInstructions : nat;
+  calls : nat;
+  totalInstructions : nat;
+};
+type ClaimError = variant { alreadyOwned : principal; notController };
+// An access code on a signing link. The canister keeps the document key
+// wrapped under a key derived from the link secret and the code, and hands it
+// out only to someone who proves they know the code (5 tries).
+type CodeLock = record {
+  // SHA-256 over the link secret and the code (domain-separated).
+  verifier : blob;
+  // The document key, AES-GCM encrypted under a key from the secret and the code.
+  wrappedKey : blob;
+};
+// One audit-trail entry, time-stamped by the Internet Computer.
+type Event = record {
+  at : int;
+  by : opt principal;
+  hash : opt blob;
+  kind : EventKind;
+  slot : opt nat;
+  version : nat;
+};
+type EventKind = variant {
+  wrongCode;
+  created;
+  revoked;
+  opened;
+  invited;
+  sent;
+  completed;
+  linkReplaced;
+  unlocked;
+  signed;
+  declined;
+  documentDeleted;
+  extended;
+  viewed;
+};
+// What one ID may still do for free today on the community canister.
+type FreeQuota = record {
+  resetsInSeconds : nat;
+  // False in a person's own space, where nothing is limited.
+  community : bool;
+  requestsLeft : nat;
+  signaturesLeft : nat;
+};
+type Image = record { data : blob; mime : text; updatedAt : int };
+type ImageKind = variant { signature; initials };
+type Info = record {
+  total : nat;
+  owner : opt principal;
+  signers : nat;
+  hasSignature : bool;
+};
+type Invite = record { to : text; subject : text; "text" : text };
+// What a signing link proves: "I hold the secret for signer slot N".
+type LinkAuth = record { slot : nat; secret : blob };
+// An outside email service the canister calls to send invites.
+type MailerConfig = record {
+  url : text;
+  from : text;
+  kind : MailerKind;
+  apiKey : text;
+};
+type MailerInfo = record { url : text; from : text; kind : MailerKind };
+type MailerKind = variant { resend; webhook };
+type NewImage = record { data : blob; mime : text };
+type NewRequest = record {
+  expiresAt : int;
+  originalHash : blob;
+  signers : vec NewSigner;
+  meta : blob;
+  size : nat;
+  chunkCount : nat;
+};
+type NewSigner = record {
+  order : nat;
+  expected : opt principal;
+  // Optional access code (see `CodeLock`).
+  code : opt CodeLock;
+  secretHash : blob;
+};
+type ProfileError = variant {
+  tooLarge : record { maxBytes : nat };
+  badMime;
+  notOwner;
+};
+type RegisterError = variant {
+  notYourSpace;
+  unreachable : text;
+  anonymousCaller;
+};
+type RequestError = variant {
+  incomplete : record { missing : nat };
+  wrongCode : record { attemptsLeft : nat };
+  closed;
+  codeLocked;
+  expired;
+  wrongSigner;
+  invalid : text;
+  alreadySigned;
+  tooLarge : record { maxBytes : nat };
+  badLink;
+  notFound;
+  staleVersion : record { current : nat };
+  rateLimited : record { retryAfterSeconds : nat };
+  notOwner;
+  notYourTurn;
+  signInRequired;
+  mailFailed : text;
+};
+type RequestSummary = record {
+  id : nat;
+  status : Status;
+  expiresAt : int;
+  signers : nat;
+  meta : blob;
+  createdAt : int;
+  signed : nat;
+};
+type RequestView = record {
+  id : nat;
+  you : opt nat;
+  status : Status;
+  expiresAt : int;
+  originalHash : blob;
+  signers : vec SlotView;
+  meta : blob;
+  createdAt : int;
+  size : nat;
+  hasDocument : bool;
+  version : nat;
+  currentHash : blob;
+  yourTurn : bool;
+  chunkCount : nat;
+};
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res = variant { ok : Attestation; err : AttestError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_1 = variant { ok : vec Event; err : RequestError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_2 = variant { ok : principal; err : ClaimError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_3 = variant { ok : nat; err : RequestError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_4 = variant { ok; err : RequestError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_5 = variant { ok : blob; err : RequestError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_6 = variant { ok : RequestView; err : RequestError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_7 = variant { ok; err : RegisterError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_8 = variant { ok; err : ProfileError };
+// `variant { ok : T; err : E }`, the shape the app expects (Rust's own
+// `Result` would be `Ok`/`Err`).
+type Res_9 = variant { ok : Attestation; err : RequestError };
+type SlotStateView = variant { pending; signed; declined };
+type SlotView = record {
+  at : opt int;
+  by : opt principal;
+  // The link needs an access code.
+  hasCode : bool;
+  // Too many wrong codes: the sender must make a new link.
+  codeLocked : bool;
+  opened : bool;
+  order : nat;
+  hash : opt blob;
+  slot : nat;
+  state : SlotStateView;
+  boundTo : opt principal;
+};
+type Stats = record { total : nat; signers : nat };
+type Status = variant { revoked; expired; open; completed; declined; draft };
 service : {
-  /// Record that the caller signed the file with SHA-256 `documentHash`.
-  /// Signing the same file again returns the existing record.
-  attest: (documentHash: blob, originalHash: opt blob) -> (Result_3);
-  /// Makes the calling controller the owner. Run once, right after a person
-  /// installs their own space; a canister nobody claims stays a shared log.
-  claim: () -> (Result_2);
-  /// Every record naming this SHA-256 as the signed file or as the original, oldest first.
-  findByHash: (hash: blob, offset: nat, limit: nat) ->
-   (vec Attestation) query;
-  getAttestation: (id: nat) -> (opt Attestation) query;
-  /// The owner's saved image. Only the owner can read it.
-  getImage: (kind: ImageKind) -> (opt Image) query;
-  info: () -> (Info) query;
-  listBySigner: (signer: principal, offset: nat, limit: nat) ->
-   (vec Attestation) query;
-  mySpace: () -> (opt principal) query;
-  owner: () -> (opt principal) query;
-  /// Remembers the caller's own space so they find it again on any device.
-  /// The space must name the caller as its owner.
-  registerSpace: (space: principal) -> (Result_1);
-  /// Save, replace (?image) or delete (null) the owner's signature or initials.
-  setImage: (kind: ImageKind, image: opt record {
-                                           data: blob;
-                                           mime: text;
-                                         }) -> (Result);
-  spaceOf: (user: principal) -> (opt principal) query;
-  stats: () -> (Stats) query;
-  whoami: () -> (principal) query;
+  // Record that the caller signed the file with SHA-256 `documentHash`.
+  // Signing the same file again returns the existing record.
+  attest : (blob, opt blob) -> (Res);
+  // Every event of the request, oldest first. Free (query).
+  // Signers keep access to the trail after the request closes.
+  auditTrail : (nat, opt LinkAuth) -> (Res_1) query;
+  // Cycles left in this canister. Public, so anyone can see how long the free
+  // service lasts and top it up (any cycles transfer to this canister ID works).
+  balance : () -> (nat) query;
+  // Instructions used per update method since the last upgrade.
+  callCosts : () -> (vec CallCost) query;
+  // Makes the calling controller the owner. Run once, right after a person
+  // installs their own space; a canister nobody claims stays the community canister.
+  claim : () -> (Res_2);
+  // Start a request (draft). Upload the encrypted document with `putChunk`, then `sendRequest`.
+  createRequest : (NewRequest) -> (Res_3);
+  // The signer refuses to sign. The request stops; the sender can send a new one.
+  declineRequest : (nat, LinkAuth) -> (Res_4);
+  // Deletes the encrypted document of a finished request to free space.
+  // The audit trail and signature records stay.
+  deleteDocument : (nat) -> (Res_4);
+  extendRequest : (nat, int) -> (Res_4);
+  // Every record naming this SHA-256 as the signed file or as the original, oldest first.
+  findByHash : (blob, nat, nat) -> (vec Attestation) query;
+  // What the caller may still do for free today on the community canister.
+  freeQuota : () -> (FreeQuota) query;
+  getAttestation : (nat) -> (opt Attestation) query;
+  // One chunk of the current encrypted version. Free (query).
+  getChunk : (nat, opt LinkAuth, nat) -> (Res_5) query;
+  // The owner's saved image. Only the owner can read it.
+  getImage : (ImageKind) -> (opt Image) query;
+  info : () -> (Info) query;
+  listBySigner : (principal, nat, nat) -> (vec Attestation) query;
+  // The caller's requests, newest first.
+  listRequests : (nat, nat) -> (vec RequestSummary) query;
+  // Whether email invites are set up here (the key is never returned).
+  mailer : () -> (opt MailerInfo) query;
+  mySpace : () -> (opt principal) query;
+  // The request as the sender (link = null) or a signer sees it. Free (query).
+  openRequest : (nat, opt LinkAuth) -> (Res_6) query;
+  owner : () -> (opt principal) query;
+  // Upload one chunk of ciphertext. The sender fills a draft (link = null);
+  // a signer uploads their signed version (with their link) before `signRequest`.
+  // Index 0 starts a new upload.
+  putChunk : (nat, opt LinkAuth, nat, nat, blob) -> (Res_4);
+  // Logs that a signer opened their link. The first signed-in ID to open it is
+  // bound to it. Repeat views are logged at most every 10 minutes.
+  recordOpen : (nat, LinkAuth) -> (Res_6);
+  // Remembers the caller's own space so they find it again on any device.
+  // The space must name the caller as its owner.
+  registerSpace : (principal) -> (Res_7);
+  // Replaces one signer's link; the old one stops working at once.
+  replaceLink : (nat, nat, blob, opt CodeLock) -> (Res_4);
+  // Stops a request: links stop working and the encrypted document is deleted.
+  // The audit trail stays.
+  revokeRequest : (nat) -> (Res_4);
+  // Emails a signer their (keyless) link. Only the request's sender can do this.
+  sendInvite : (nat, nat, Invite) -> (Res_4);
+  // Opens a draft whose document is fully uploaded. Links work from now on.
+  sendRequest : (nat) -> (Res_6);
+  // Save, replace (?image) or delete (null) the owner's signature or initials.
+  setImage : (ImageKind, opt NewImage) -> (Res_8);
+  setMailer : (opt MailerConfig) -> (Res_4);
+  // Signs: the uploaded version becomes the current document, and the caller's
+  // signature is recorded with the fingerprint of what they signed.
+  signRequest : (nat, LinkAuth, nat, blob) -> (Res_9);
+  spaceOf : (principal) -> (opt principal) query;
+  stats : () -> (Stats) query;
+  // Hands out the wrapped document key to someone who knows the link's access
+  // code. After 5 wrong codes the link locks until the sender replaces it.
+  unlockKey : (nat, LinkAuth, blob) -> (Res_5);
+  whoami : () -> (principal) query;
 }

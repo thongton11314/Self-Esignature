@@ -1,0 +1,27 @@
+[package]
+name = "pdf-seal"
+version = "0.1.0"
+edition = "2021"
+description = "Seals a finished PDF with a CMS (PKCS #7) signature, in the browser via WebAssembly."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "alloc", "std", "sha256", "pem"] }
+x509-cert = { version = "=0.2.5", default-features = false, features = ["builder"] }
+cms = { version = "=0.2.3", default-features = false, features = ["builder"] }
+sha2 = { version = "0.10", features = ["oid"] }
+der = { version = "0.7", features = ["oid", "alloc"] }
+spki = "0.7"
+# Nothing here draws randomness (ECDSA is deterministic, RFC 6979); the key seed comes from the
+# browser. The custom backend only satisfies the link step on wasm32-unknown-unknown.
+getrandom = { version = "0.2", features = ["custom"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

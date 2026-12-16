@@ -56,7 +56,10 @@ Turn it on once in **Settings → Pages → Source: GitHub Actions**.
   correctly. Text is drawn as an image, so any language (Vietnamese, Chinese,
   Arabic…) comes out exactly as typed.
 - No server, no account, no tracking.
-- Optional: an Internet Computer canister (`backend/`, Motoko) keeps a public,
+- Send a document for others to sign, each in their own browser, end-to-end
+  encrypted, in order, with an on-chain audit trail. See
+  [docs/architecture.md](docs/architecture.md).
+- Optional: an Internet Computer canister (`backend/`, Rust) keeps a public,
   append-only log of "this Internet Identity signed the file with this SHA-256
   at this time". Only fingerprints are sent, never the document. The feature is
   off unless a canister is configured, and its code is loaded only then.
@@ -86,9 +89,10 @@ src/pdf.js              image → PDF, stamping fields, certificate page
 src/util.js             helpers and local storage
 public/                 PWA manifest, service worker, icons
 src/icp/                optional Internet Identity sign-in and signature log client
-backend/                `signatures` canister (Motoko) for the Internet Computer
+backend/                `signatures` canister (Rust) for the Internet Computer
 icp.yaml                Internet Computer deployment (icp-cli)
 scripts/                pdf.js asset copy; icp-smoke-test.mjs checks the canister
+docs/architecture.md    how it all fits together, security model, costs
 docs/icp.md             Internet Identity setup, costs, deployment
 ```
 

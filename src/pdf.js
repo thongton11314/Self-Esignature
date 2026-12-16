@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { addSealPlaceholder, sealPdf } from './seal.js';
 import { makeCanvas, loadImage, fileToDataUrl, sha256Hex } from './util.js';
 
 export const TEXT_FONT = 'Helvetica, Arial, sans-serif';
@@ -191,6 +192,57 @@ async function addCertificatePage(doc, info) {
 }
 
 /**
+ * The last page of a document signed by several people: who signed, in what
+ * order, when, and the audit trail recorded on the Internet Computer.
+ */
+async function addRequestCertificate(doc, info) {
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const left = 56;
+  const maxW = 612 - left * 2;
+  const accent = rgb(0.12, 0.31, 0.82);
+  const ink = rgb(0.1, 0.12, 0.16);
+  const muted = rgb(0.36, 0.4, 0.47);
+  let page;
+  let y;
+  const newPage = () => {
+    page = doc.addPage([612, 792]);
+    page.drawRectangle({ x: 0, y: 792 - 8, width: 612, height: 8, color: accent });
+    y = 792 - 64;
+  };
+  const line = (text, { size = 10, f = font, color = ink, gap = 4 } = {}) => {
+    for (const l of wrap(f, safeText(f, text), size, maxW)) {
+      if (y < 60) newPage();
+      page.drawText(l, { x: left, y, size, font: f, color });
+      y -= size + gap;
+    }
+  };
+  newPage();
+  line('Signature Certificate', { size: 22, f: bold, gap: 8 });
+  line('This document was signed by several people, each in their own browser. Every step below was recorded on the Internet Computer with its own time stamp.', { color: muted, gap: 12 });
+  line('DOCUMENT', { size: 9, f: bold, color: muted });
+  line(info.title || '-', { size: 11, gap: 10 });
+  line('ORIGINAL DOCUMENT FINGERPRINT (SHA-256)', { size: 9, f: bold, color: muted });
+  line(info.originalHash, { size: 10, gap: 12 });
+  line('SIGNERS', { size: 9, f: bold, color: muted, gap: 6 });
+  for (const s of info.signers) {
+    line(`${s.order}. ${s.name}`, { size: 11, f: bold, gap: 3 });
+    line(`Signed ${s.at.toISOString()} (UTC) with Internet Identity ${s.principal}`, { size: 9, gap: 3 });
+    if (s.hash) line(`Fingerprint of the copy they signed: ${s.hash}`, { size: 8, color: muted, gap: 8 });
+    else line('Signed this final copy.', { size: 8, color: muted, gap: 8 });
+  }
+  y -= 4;
+  line('AUDIT TRAIL', { size: 9, f: bold, color: muted, gap: 6 });
+  for (const e of info.events) line(`${e.at.toISOString()}  ${e.text}`, { size: 8.5, gap: 3 });
+  y -= 10;
+  line(
+    `The trail is kept in the sender's own canister ${info.canisterId} on the Internet Computer. ` +
+      `To check this file, open ${info.verifyUrl}, choose Verify and select it. Any change to the file, even re-saving it, changes its fingerprint.`,
+    { size: 9, color: muted },
+  );
+}
+
+/**
  * Flatten the placed fields into the PDF.
  * @param {object} o
  * @param {Uint8Array} o.bytes original PDF bytes
@@ -199,7 +251,7 @@ async function addCertificatePage(doc, info) {
  * @param {{principal: string, canisterId: string, verifyUrl: string} | null} [o.icp]
  *   when set, the certificate names the signer's Internet Identity and the on-chain record
  */
-export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer, addCertificate, icp = null }) {
+export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer, addCertificate, icp = null, requestCertificate = null, seal = null }) {
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   const pages = doc.getPages();
   const RES = 3; // pixels per PDF point for the stamped images
@@ -240,10 +292,19 @@ export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer
     });
   }
 
+  if (requestCertificate) await addRequestCertificate(doc, requestCertificate);
+
   doc.setModificationDate(when);
   doc.setProducer('Self e-Signature');
   if (signer.name) doc.setAuthor(signer.name);
   if (icp) doc.setKeywords([`icp-principal:${icp.principal}`, `icp-signature-log:${icp.canisterId}`]);
-  const out = await doc.save();
-  return { bytes: out, hash: await sha256Hex(out), originalHash };
+  let out;
+  if (seal) {
+    // Certificate seal: PDF readers can then show the file is unchanged since it was finished.
+    addSealPlaceholder(doc, { reason: seal.reason, name: 'Self e-Signature', when });
+    out = await sealPdf(await doc.save({ useObjectStreams: false }), seal);
+  } else {
+    out = await doc.save();
+  }
+  return { bytes: out, hash: await sha256Hex(out), originalHash, sealed: !!seal };
 }

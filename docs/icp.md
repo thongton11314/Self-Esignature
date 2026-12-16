@@ -55,10 +55,11 @@ and where to verify. The PDF's keywords also carry `icp-principal:` and
 
 ## Running it locally
 
-You need [icp-cli](https://cli.internetcomputer.org) and [mops](https://mops.one):
+You need [icp-cli](https://cli.internetcomputer.org) and Rust with the WebAssembly target:
 
 ```bash
-npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm ic-mops
+npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm
+rustup target add wasm32-unknown-unknown
 icp network start -d          # local Internet Computer on :8000
 icp deploy                    # builds and installs `signatures` and `app`
 npm run icp:test              # 10 end-to-end checks against the canister
@@ -165,7 +166,7 @@ See [`backend/signatures.did`](../backend/signatures.did). In short:
 Call the queries from the command line with `--query`, for example
 `icp canister call signatures stats '()' --query -e ic`.
 
-The canister is written in Motoko (moc 2, `mo:core`), with state kept by
-enhanced orthogonal persistence and initialised through the mops migration
-chain in `backend/src/migrations/`. Later changes to the shape of the stored data need a new
-migration file there.
+The canister is written in Rust (ic-cdk, ic-stable-structures). All state is
+kept in stable structures, so upgrades keep it without any migration step;
+changes to a stored type must stay Candid-compatible (add optional fields).
+See [architecture.md](architecture.md).

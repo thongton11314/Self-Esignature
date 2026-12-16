@@ -184,6 +184,67 @@ async function payByCard(usd, canisterId, statusEl) {
   }
 }
 
+// ------------------------------------------- the free community canister
+/** Rough cycles per free signature, storage for years included (about USD 0.0001). */
+const CYCLES_PER_SIGNATURE = 70_000_000;
+
+/** Email invite settings for the signed-in owner's space. */
+export async function openMail() {
+  const space = currentSpace();
+  if (!space) return;
+  const dlg = $('#mailDialog');
+  const msg = (text, ok = true) => {
+    $('#mailMsg').hidden = !text;
+    $('#mailMsg').className = `result ${ok ? 'ok' : 'error'}`;
+    $('#mailMsg').textContent = text || '';
+  };
+  msg('');
+  $('#mailKey').value = '';
+  const m = await icp.requests.mailer(space).catch(() => null);
+  $('#mailKind').value = m?.kind || 'resend';
+  $('#mailUrl').value = m?.url || 'https://api.resend.com/emails';
+  $('#mailFrom').value = m?.from || '';
+  $('#mailKey').placeholder = m ? 'Saved. Enter it again to change settings' : 'Use a send-only key';
+  $('#mailKey').required = !m;
+  msg(m ? `On: invites go out through ${new URL(m.url).host}.` : '');
+  dlg.showModal();
+}
+
+async function saveMail(off) {
+  const space = currentSpace();
+  try {
+    const key = $('#mailKey').value.trim();
+    if (!off && !key) throw new Error('Enter the API key again to save changes.');
+    await icp.requests.setMailer(await icp.identity(), space, off ? null : { kind: $('#mailKind').value, url: $('#mailUrl').value.trim(), apiKey: key, from: $('#mailFrom').value.trim() });
+    (await import('./requests.js')).forgetMailer(space);
+    $('#mailDialog').close();
+    toast(off ? 'Email invites are off.' : 'Email invites are on.');
+  } catch (err) {
+    $('#mailMsg').hidden = false;
+    $('#mailMsg').className = 'result error';
+    $('#mailMsg').textContent = err.message || String(err);
+  }
+}
+
+export async function openSupport() {
+  const d = $('#supportDialog');
+  message($('#supMsg'), '');
+  $('#supId').textContent = icp.sharedId || 'not configured';
+  if (!d.open) d.showModal();
+  try {
+    const rate = await icp.usdPerT().catch(() => null);
+    if (rate) usdPerT = rate;
+    const c = await icp.community();
+    $('#supBal').textContent = `${fmtUsd(c.balance)} (${(Number(c.balance) / 1e12).toFixed(2)}T cycles)`;
+    $('#supCovers').textContent = `${Math.floor(Number(c.balance) / CYCLES_PER_SIGNATURE).toLocaleString()} more free signatures`;
+    $('#supQuota').textContent = icp.principal()
+      ? `${c.signaturesLeft} free signatures and ${c.requestsLeft} documents to send left (resets in ${Math.ceil(c.resetsInSeconds / 3600)} h)`
+      : 'Sign in to see your free uses';
+  } catch (err) {
+    $('#supBal').textContent = `unavailable: ${err.message}`;
+  }
+}
+
 export function setupAccount(icpApi, { onStateChange }) {
   icp = icpApi;
   onChange = onStateChange;
@@ -211,6 +272,34 @@ export function setupAccount(icpApi, { onStateChange }) {
   });
 
   $('#acctSetup').addEventListener('click', renderFund);
+  for (const id of ['#acctSupport', '#spaceSupport']) $(id).addEventListener('click', () => { dlg.close(); openSupport(); });
+  $('#spaceMail').addEventListener('click', () => { dlg.close(); openMail(); });
+  $('#mailForm').addEventListener('submit', (e) => { e.preventDefault(); saveMail(false); });
+  $('#mailOff').addEventListener('click', () => saveMail(true));
+  $('#mailClose').addEventListener('click', () => $('#mailDialog').close());
+  $('#mailKind').addEventListener('change', () => {
+    if ($('#mailKind').value === 'resend') $('#mailUrl').value = 'https://api.resend.com/emails';
+    else if ($('#mailUrl').value.includes('resend.com')) $('#mailUrl').value = '';
+  });
+  $('#supClose').addEventListener('click', () => $('#supportDialog').close());
+  $$('#supportDialog [data-donate]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      if (!icp.principal()) return message($('#supMsg'), 'Sign in first, so the payment can be confirmed.');
+      if (await payByCard(Number(b.dataset.donate), icp.sharedId, $('#supMsg'))) {
+        message($('#supMsg'), 'Thank you! Your donation is now cycles in the community canister.');
+        openSupport();
+      }
+    }),
+  );
+  $('#supCycles').addEventListener('click', async () => {
+    try {
+      await icp.addFunds(icp.sharedId, icp.T);
+      message($('#supMsg'), 'Thank you! 1T cycles moved into the community canister.');
+      openSupport();
+    } catch (err) {
+      message($('#supMsg'), `Could not move cycles: ${err.message}`);
+    }
+  });
   $$('#fundOpts .opt').forEach((o) =>
     o.addEventListener('click', () => {
       fundUsd = Number(o.dataset.usd);
