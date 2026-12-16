@@ -121,6 +121,54 @@ no wallet, tokens or account beyond Internet Identity.
    tiny fraction of a cent to write and about 150 bytes to keep, so 1 million
    signatures is roughly USD 30 to 100 to write and under USD 1 a month to store.
 
+## Launch from GitHub Actions (no tools on your computer)
+
+The `Deploy to ICP mainnet` workflow (`.github/workflows/deploy-ic.yml`) does
+steps 2 to 4 above on GitHub's runner. It only runs when you start it, from
+`main`, and it checks everything it can before spending cycles.
+
+**One-time setup** (repository **Settings**):
+
+1. **Deploy key.** On any computer with a terminal, make a key and copy it:
+   ```bash
+   openssl ecparam -name secp256k1 -genkey -noout -out deployer.pem
+   cat deployer.pem
+   ```
+   (or `npx @icp-sdk/icp-cli identity new deployer --storage plaintext` and
+   `npx @icp-sdk/icp-cli identity export deployer`). Paste the whole text,
+   including the `BEGIN` and `END` lines, into **Secrets and variables → Actions
+   → New repository secret** named `ICP_DEPLOY_IDENTITY_PEM`. Then delete the
+   file, or keep it offline as a backup. Never paste it anywhere else. If it is
+   ever lost, your Internet Identity (a controller too) can add a new key from
+   the NNS app.
+2. **Variables** (same page, **Variables** tab):
+   - `OWNER_PRINCIPAL`: your Principal ID from the NNS app (see below).
+   - `APP_PERMANENT_ADDRESS`: `canister` to make `https://<app-canister-id>.icp.net`
+     the app's permanent sign-in address (recommended), or a full origin such as
+     `https://sign.example.com` that you own and will keep paying for. This can
+     never change after launch.
+   - `II_EXTRA_ORIGINS` (optional): more origins that should share sign-in,
+     comma-separated. The app's own `icp0.io`, `ic0.app` and `icp.net` addresses
+     and `https://<owner>.github.io` are always included.
+3. **Approval** (recommended): **Environments → mainnet → Required reviewers**,
+   add yourself, so every run waits for your click. The environment appears
+   after the first run, or create it there first.
+
+**First launch:** **Actions → Deploy to ICP mainnet → Run workflow**, tick
+*First launch*, and enter an amount under *Buy cycles* (8 USD covers both
+canisters with a margin). Open the run, find the CyclePay link in the
+*Buy cycles by card* step, and pay; the run waits for the cycles. It then
+creates `signatures` and `app`, builds the app with the permanent address,
+deploys, adds you as a controller, raises the freezing threshold and prints the
+live address and canister IDs in the run summary.
+
+The canister IDs are stored in `.icp/data/mappings/ic.ids.json`, which must be
+in the repository or the next run would create new canisters. After a first
+launch the workflow pushes it to the branch `deploy/ic-canister-ids` (and keeps
+it as a run artifact): open a PR from that branch and merge it. Later runs leave
+*First launch* unticked and upgrade the same canisters; the workflow refuses to
+create canisters when the file exists, and refuses to deploy without it.
+
 ## Make your Internet Identity an owner of the app
 
 A canister's **controllers** can top it up, change its settings and replace its
@@ -207,7 +255,12 @@ was built with `VITE_II_DERIVATION_ORIGIN`.
    **Settings → Secrets and variables → Actions → Variables**.
 
 The ICP-hosted copy needs no build variables: the certified-assets canister
-hands the page the `signatures` canister ID in its `ic_env` cookie.
+hands the page the `signatures` canister ID in its `ic_env` cookie. The deploy
+workflow still builds it with `VITE_II_DERIVATION_ORIGIN` set to the permanent
+address, so the `icp0.io` and `ic0.app` addresses of the same canister give a
+person the same ID as `icp.net`, and with `II_ALTERNATIVE_ORIGINS` listing them.
+`public/.ic-assets.json5` makes the canister serve `/.well-known/` with the
+headers Internet Identity needs.
 
 ## Configuration reference
 
@@ -217,7 +270,10 @@ hands the page the `signatures` canister ID in its `ic_env` cookie.
 | `VITE_II_DERIVATION_ORIGIN` | build | The fixed origin principals derive from |
 | `VITE_II_AUTHORIZE_URL` | build | Only for a local Internet Identity (`http://id.ai.localhost:8000/authorize`) |
 | `II_ALTERNATIVE_ORIGINS` | build (ICP copy) | Origins allowed to derive from this one |
-| `OWNER_PRINCIPAL` | `npm run deploy:ic` | Your Internet Identity principal from the NNS app, added as a controller of `signatures` and `app` |
+| `OWNER_PRINCIPAL` | `npm run deploy:ic`, or a repository variable for the deploy workflow | Your Internet Identity principal from the NNS app, added as a controller of `signatures` and `app` |
+| `APP_PERMANENT_ADDRESS` | repository variable (deploy workflow) | `canister` for `https://<app-id>.icp.net`, or your own origin; becomes `VITE_II_DERIVATION_ORIGIN` of the ICP copy |
+| `II_EXTRA_ORIGINS` | repository variable (deploy workflow) | Extra origins added to `II_ALTERNATIVE_ORIGINS` |
+| `ICP_DEPLOY_IDENTITY_PEM` | repository secret (deploy workflow) | The deploy identity's key |
 
 ## Canister interface
 

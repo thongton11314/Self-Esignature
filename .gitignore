@@ -3,7 +3,8 @@ dist
 public/pdfjs
 *.log
 .DS_Store
-# Internet Computer local state
-.icp/
+# Internet Computer: local state only. .icp/data/ holds the mainnet canister IDs
+# (.icp/data/mappings/ic.ids.json) and must be committed.
+.icp/cache/
 backend/target/
 seal/target/

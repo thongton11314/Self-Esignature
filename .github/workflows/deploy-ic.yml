@@ -1,0 +1,208 @@
+name: Deploy to ICP mainnet
+
+# Builds the app and deploys `signatures` and `app` to the Internet Computer
+# mainnet. Manual only: it spends cycles, so it never runs on push or on a PR.
+# The owner starts it from Actions > Deploy to ICP mainnet > Run workflow.
+# Setup and the first launch are described in docs/icp.md, "Launch from GitHub Actions".
+#
+# Needs, under Settings > Secrets and variables > Actions:
+#   secret   ICP_DEPLOY_IDENTITY_PEM  the deploy identity's PEM (never commit it)
+#   variable OWNER_PRINCIPAL          your Internet Identity principal from nns.ic0.app
+#   variable APP_PERMANENT_ADDRESS    "canister" for https://<app-id>.icp.net, or a full https:// URL
+#   variable II_EXTRA_ORIGINS         optional, comma-separated origins that share sign-in
+on:
+  workflow_dispatch:
+    inputs:
+      first_launch:
+        description: 'First launch: create the two canisters (only when .icp/data/mappings/ic.ids.json does not exist yet)'
+        type: boolean
+        default: false
+      buy_cycles_usd:
+        description: 'Buy cycles by card first, in USD (0 = skip). The pay link appears in the run log and summary.'
+        type: string
+        default: '0'
+
+permissions:
+  contents: read
+
+# Never run two mainnet deploys at once, and never cancel one halfway.
+concurrency:
+  group: icp-mainnet
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to mainnet
+    runs-on: ubuntu-latest
+    # Add yourself as a required reviewer of this environment to approve each run.
+    environment: mainnet
+    timeout-minutes: 60
+    permissions:
+      contents: write # only to push the branch with the new canister IDs after a first launch
+    env:
+      ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
+      DO_NOT_TRACK: 1
+      OWNER_PRINCIPAL: ${{ vars.OWNER_PRINCIPAL }}
+      APP_PERMANENT_ADDRESS: ${{ vars.APP_PERMANENT_ADDRESS }}
+      II_EXTRA_ORIGINS: ${{ vars.II_EXTRA_ORIGINS }}
+      FIRST_LAUNCH: ${{ inputs.first_launch }}
+      BUY_USD: ${{ inputs.buy_cycles_usd }}
+      IDS_FILE: .icp/data/mappings/ic.ids.json
+    steps:
+      - uses: actions/checkout@v4
+
+      # Everything that can be checked without spending cycles is checked first.
+      - name: Check the inputs before spending anything
+        env:
+          HAS_PEM: ${{ secrets.ICP_DEPLOY_IDENTITY_PEM != '' }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = "refs/heads/main" ] || fail "Deploy from main only (this run is on $GITHUB_REF)."
+          [ "$HAS_PEM" = "true" ] || fail "Secret ICP_DEPLOY_IDENTITY_PEM is not set. See docs/icp.md, Launch from GitHub Actions."
+          [ -n "$APP_PERMANENT_ADDRESS" ] || fail "Variable APP_PERMANENT_ADDRESS is not set. Set it to 'canister' (recommended) or a full https:// URL. It can never change after launch."
+          if [ "$APP_PERMANENT_ADDRESS" != "canister" ]; then
+            [[ "$APP_PERMANENT_ADDRESS" =~ ^https://[a-z0-9.-]+$ ]] || fail "APP_PERMANENT_ADDRESS must be 'canister' or an origin like https://sign.example.com (no path, no trailing slash)."
+          fi
+          [[ "$BUY_USD" =~ ^[0-9]+(\.[0-9]{1,2})?$ ]] || fail "buy_cycles_usd must be a number such as 0 or 8."
+          if [ -f "$IDS_FILE" ]; then
+            [ "$FIRST_LAUNCH" != "true" ] || fail "$IDS_FILE already exists, so the app is already launched. Run again without 'first launch'; it upgrades the same canisters."
+          else
+            [ "$FIRST_LAUNCH" = "true" ] || fail "$IDS_FILE is missing, so this would create new canisters. Tick 'first launch' only for the very first deploy."
+          fi
+          echo "Inputs OK."
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust with the WebAssembly target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('backend/Cargo.lock') }}
+
+      - name: Install dependencies and icp-cli
+        run: |
+          npm ci
+          npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm
+          icp --version
+
+      - name: Check the owner principal
+        run: node -e "import('./scripts/deploy-ic.mjs').then((m) => console.log('Owner:', m.parseOwner(process.env.OWNER_PRINCIPAL))).catch((e) => { console.error('::error::' + e.message.split('\n')[0]); process.exit(1); })"
+
+      - name: Load the deploy identity
+        env:
+          PEM: ${{ secrets.ICP_DEPLOY_IDENTITY_PEM }}
+        run: |
+          umask 077
+          printf '%s\n' "$PEM" > "$RUNNER_TEMP/deployer.pem"
+          icp identity import deployer --storage plaintext --from-pem "$RUNNER_TEMP/deployer.pem" > /dev/null
+          rm -f "$RUNNER_TEMP/deployer.pem"
+          icp identity default deployer
+          echo "Deploy identity: $(icp identity principal)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Buy cycles by card
+        if: inputs.buy_cycles_usd != '0' && inputs.buy_cycles_usd != ''
+        timeout-minutes: 30
+        run: |
+          {
+            echo "### Pay for cycles"
+            echo "Open the CyclePay link in this step's log (Buy cycles by card) and pay USD $BUY_USD by card. The run waits for the cycles to arrive."
+          } >> "$GITHUB_STEP_SUMMARY"
+          icp cycles buy --amount "$BUY_USD" -n ic
+
+      - name: Cycles balance
+        run: icp cycles balance -n ic | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the canisters (first launch only)
+        if: inputs.first_launch
+        run: |
+          icp canister create signatures -e ic
+          icp canister create app -e ic
+          echo "Canister IDs:"; cat "$IDS_FILE"
+
+      # Uploaded before the deploy, so the IDs are kept even if a later step fails.
+      - name: Keep the canister IDs
+        if: inputs.first_launch
+        uses: actions/upload-artifact@v4
+        with:
+          name: ic-canister-ids
+          path: .icp/data/mappings/
+          include-hidden-files: true
+          retention-days: 90
+
+      - name: Work out the permanent address
+        id: addr
+        run: |
+          APP_ID="$(icp canister status app -e ic -i)"
+          SIG_ID="$(icp canister status signatures -e ic -i)"
+          if [ "$APP_PERMANENT_ADDRESS" = "canister" ]; then ORIGIN="https://$APP_ID.icp.net"; else ORIGIN="$APP_PERMANENT_ADDRESS"; fi
+          # Every other address the app is opened at derives its sign-in from ORIGIN,
+          # so a person keeps one ID (and their space) on all of them.
+          ALT=""
+          for o in "https://$APP_ID.icp.net" "https://$APP_ID.icp0.io" "https://$APP_ID.ic0.app" "https://${GITHUB_REPOSITORY_OWNER}.github.io"; do
+            [ "$o" = "$ORIGIN" ] || ALT="${ALT:+$ALT,}$o"
+          done
+          [ -z "$II_EXTRA_ORIGINS" ] || ALT="$ALT,$II_EXTRA_ORIGINS"
+          echo "app_id=$APP_ID" >> "$GITHUB_OUTPUT"
+          echo "signatures_id=$SIG_ID" >> "$GITHUB_OUTPUT"
+          echo "origin=$ORIGIN" >> "$GITHUB_OUTPUT"
+          echo "VITE_II_DERIVATION_ORIGIN=$ORIGIN" >> "$GITHUB_ENV"
+          echo "II_ALTERNATIVE_ORIGINS=$ALT" >> "$GITHUB_ENV"
+          echo "Derivation origin: $ORIGIN"
+          echo "Alternative origins: $ALT"
+
+      - name: Deploy and make the owner a controller
+        run: npm run deploy:ic
+
+      - name: Give the canisters 90 days before they freeze
+        run: |
+          icp canister settings update signatures --freezing-threshold 7776000 -e ic
+          icp canister settings update app --freezing-threshold 7776000 -e ic
+
+      - name: Check sign-in is shared across addresses
+        continue-on-error: true
+        run: |
+          url="https://${{ steps.addr.outputs.app_id }}.icp0.io/.well-known/ii-alternative-origins"
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS "$url" | tee /tmp/alt.json | grep -q alternativeOrigins; then cat /tmp/alt.json; exit 0; fi
+            sleep 10
+          done
+          echo "::warning::$url is not served yet. Sign-in on github.io and icp0.io may give people a different ID until it is. See docs/icp.md."
+          exit 1
+
+      - name: Push the canister IDs to a branch (first launch only)
+        if: inputs.first_launch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b deploy/ic-canister-ids
+          git add -f "$IDS_FILE"
+          git commit -m "chore(infra): record the mainnet canister IDs"
+          git push -u origin deploy/ic-canister-ids
+          {
+            echo "### Canister IDs need a PR"
+            echo "Branch \`deploy/ic-canister-ids\` holds \`$IDS_FILE\`. Open a PR from it and merge it before the next deploy:"
+            echo "https://github.com/${GITHUB_REPOSITORY}/compare/main...deploy/ic-canister-ids?expand=1"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Live"
+            echo "- App: https://${{ steps.addr.outputs.app_id }}.icp.net"
+            echo "- Permanent sign-in address (derivation origin): ${{ steps.addr.outputs.origin }}"
+            echo "- \`signatures\` canister: ${{ steps.addr.outputs.signatures_id }}"
+            echo "- \`app\` canister: ${{ steps.addr.outputs.app_id }}"
+            echo ""
+            echo "For the GitHub Pages copy, set the variables SIGNATURES_CANISTER_ID=${{ steps.addr.outputs.signatures_id }} and II_DERIVATION_ORIGIN=${{ steps.addr.outputs.origin }}."
+            echo "In the NNS app, Canisters > Link Canister, add both IDs to top them up from your browser."
+          } >> "$GITHUB_STEP_SUMMARY"
