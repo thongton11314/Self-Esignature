@@ -3,10 +3,60 @@ type Stats =
    signers: nat;
    total: nat;
  };
-type Result = 
+type Result_3 = 
  variant {
    err: AttestError;
    ok: Attestation;
+ };
+type Result_2 = 
+ variant {
+   err: ClaimError;
+   ok: principal;
+ };
+type Result_1 = 
+ variant {
+   err: RegisterError;
+   ok;
+ };
+type Result = 
+ variant {
+   err: ProfileError;
+   ok;
+ };
+type RegisterError = 
+ variant {
+   anonymousCaller;
+   notYourSpace;
+   unreachable: text;
+ };
+type ProfileError = 
+ variant {
+   badMime;
+   notOwner;
+   tooLarge: record {maxBytes: nat;};
+ };
+type Info = 
+ record {
+   hasSignature: bool;
+   owner: opt principal;
+   signers: nat;
+   total: nat;
+ };
+type ImageKind = 
+ variant {
+   initials;
+   signature;
+ };
+type Image = 
+ record {
+   data: blob;
+   mime: text;
+   updatedAt: int;
+ };
+type ClaimError = 
+ variant {
+   alreadyOwned: principal;
+   notController;
  };
 type Attestation = 
  record {
@@ -20,18 +70,36 @@ type AttestError =
  variant {
    anonymousCaller;
    invalidHash: text;
+   notOwner;
    rateLimited: record {retryAfterSeconds: nat;};
  };
 service : {
   /// Record that the caller signed the file with SHA-256 `documentHash`.
   /// Signing the same file again returns the existing record.
-  attest: (documentHash: blob, originalHash: opt blob) -> (Result);
+  attest: (documentHash: blob, originalHash: opt blob) -> (Result_3);
+  /// Makes the calling controller the owner. Run once, right after a person
+  /// installs their own space; a canister nobody claims stays a shared log.
+  claim: () -> (Result_2);
   /// Every record naming this SHA-256 as the signed file or as the original, oldest first.
   findByHash: (hash: blob, offset: nat, limit: nat) ->
    (vec Attestation) query;
   getAttestation: (id: nat) -> (opt Attestation) query;
+  /// The owner's saved image. Only the owner can read it.
+  getImage: (kind: ImageKind) -> (opt Image) query;
+  info: () -> (Info) query;
   listBySigner: (signer: principal, offset: nat, limit: nat) ->
    (vec Attestation) query;
+  mySpace: () -> (opt principal) query;
+  owner: () -> (opt principal) query;
+  /// Remembers the caller's own space so they find it again on any device.
+  /// The space must name the caller as its owner.
+  registerSpace: (space: principal) -> (Result_1);
+  /// Save, replace (?image) or delete (null) the owner's signature or initials.
+  setImage: (kind: ImageKind, image: opt record {
+                                           data: blob;
+                                           mime: text;
+                                         }) -> (Result);
+  spaceOf: (user: principal) -> (opt principal) query;
   stats: () -> (Stats) query;
   whoami: () -> (principal) query;
 }

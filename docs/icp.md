@@ -10,6 +10,9 @@ open the app, choose **Verify**, pick the PDF, and see who signed it and when.
 
 <p><img src="screenshot-icp-finish.png" width="420" alt="Finish dialog with Internet Identity"> <img src="screenshot-icp-verify.png" width="420" alt="Verify a signed file"></p>
 
+Signed-in users can also set up **their own space**, a canister they own and
+fund once, which keeps their signature and their records. See [spaces.md](spaces.md).
+
 ## What gets recorded
 
 One public record per signature, in the `signatures` canister:
@@ -59,6 +62,7 @@ npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm ic-mops
 icp network start -d          # local Internet Computer on :8000
 icp deploy                    # builds and installs `signatures` and `app`
 npm run icp:test              # 10 end-to-end checks against the canister
+npm run icp:space-test        # 7 checks for a user's own space
 npm run dev                   # http://localhost:5173 now shows Sign in / Verify
 ```
 
@@ -151,8 +155,9 @@ See [`backend/signatures.did`](../backend/signatures.did). In short:
 
 - `attest(documentHash, originalHash?)`: records a signature by the caller.
   Refuses anonymous callers and anything but 32-byte hashes. Signing the same
-  file twice returns the first record. One ID can write 30 records an hour, so
-  nobody can cheaply flood the log.
+  file twice returns the first record. In the shared log, one ID can write 30 records an hour, so
+  nobody can cheaply flood the log. A space owned by one person (`claim()`) has no limit
+  and accepts only its owner. See [spaces.md](spaces.md) for the space methods.
 - `findByHash(hash, offset, limit)`: every record naming this signed file or
   this original.
 - `getAttestation(id)`, `listBySigner(principal, offset, limit)`, `stats()`, `whoami()`.

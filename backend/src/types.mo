@@ -17,9 +17,48 @@ module {
 
   public type AttestError = {
     #anonymousCaller;
+    #notOwner;
     #invalidHash : Text;
     #rateLimited : { retryAfterSeconds : Nat };
   };
+
+  /// Who may write. A canister with an owner is one person's own "space";
+  /// without one it is a shared log anyone signed in may write to.
+  public type Config = {
+    var owner : ?Principal;
+  };
+
+  public type ImageKind = { #signature; #initials };
+
+  /// The owner's saved signature or initials, e.g. a PNG.
+  public type Image = {
+    data : Blob;
+    mime : Text;
+    updatedAt : Int;
+  };
+
+  /// The only personal data a space keeps: the owner's own signature images.
+  public type Profile = {
+    var signature : ?Image;
+    var initials : ?Image;
+  };
+
+  public type ProfileError = {
+    #notOwner;
+    #tooLarge : { maxBytes : Nat };
+    #badMime;
+  };
+
+  public type Info = {
+    owner : ?Principal;
+    total : Nat;
+    signers : Nat;
+    hasSignature : Bool;
+  };
+
+  public type ClaimError = { #alreadyOwned : Principal; #notController };
+
+  public type RegisterError = { #anonymousCaller; #notYourSpace; #unreachable : Text };
 
   public type Stats = {
     total : Nat;

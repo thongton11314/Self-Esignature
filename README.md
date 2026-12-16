@@ -21,6 +21,8 @@ it has been loaded.
 | Share from a phone | **Finish** → **Share** sends the signed PDF to Mail, WhatsApp, Drive, etc. (where the device supports it) |
 | Install as an app | It's a PWA: "Add to Home Screen" on mobile or the install icon in Chrome/Edge |
 | Sign with your own ID, on-chain (optional) | **Finish** → **Sign in with Internet Identity** (passkey, Google, Apple or Microsoft). The file's fingerprint is recorded on the Internet Computer with your ID and the time. Anyone can check it with **Verify**. See [docs/icp.md](docs/icp.md) |
+| Your own signature space (optional) | Sign in with Google, then **Set up my space**: a small canister you own and fund once (about USD 5 lasts for years, no subscription). It keeps your signature across devices and the record of what you signed. See [docs/spaces.md](docs/spaces.md) |
+| Sign without a file | **Type or paste text**, **Capture your screen**, **Take a photo**, or download **Just my signature** as an image |
 
 <p><img src="docs/screenshot-desktop.png" width="560" alt="Desktop"> <img src="docs/screenshot-mobile.png" width="180" alt="Phone"></p>
 

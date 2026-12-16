@@ -5,7 +5,7 @@ import Time "mo:core/Time";
 import Attestations "../lib/Attestations";
 import Types "../types";
 
-mixin (log : Types.Log) {
+mixin (log : Types.Log, config : Types.Config) {
   /// Write budgets per signer. Losing them on upgrade only resets the budgets.
   transient let rateWindows = Map.empty<Principal, Types.RateWindow>();
 
@@ -13,6 +13,10 @@ mixin (log : Types.Log) {
   /// Signing the same file again returns the existing record.
   public shared ({ caller }) func attest(documentHash : Blob, originalHash : ?Blob) : async Result.Result<Types.Attestation, Types.AttestError> {
     if caller.isAnonymous() { return #err(#anonymousCaller) };
+    switch (config.owner) {
+      case (?o) { if (o != caller) { return #err(#notOwner) } };
+      case null {};
+    };
     if not Attestations.validHash(documentHash) {
       return #err(#invalidHash("documentHash must be a 32-byte SHA-256 digest"));
     };
@@ -29,9 +33,12 @@ mixin (log : Types.Log) {
       case null {};
     };
     let now = Time.now();
-    switch Attestations.takeRate(rateWindows, caller, now) {
-      case ?wait { return #err(#rateLimited({ retryAfterSeconds = wait })) };
-      case null {};
+    // A shared log limits each ID; an owner pays for their own space and is not limited.
+    if (config.owner == null) {
+      switch (Attestations.takeRate(rateWindows, caller, now)) {
+        case (?wait) { return #err(#rateLimited({ retryAfterSeconds = wait })) };
+        case null {};
+      };
     };
     #ok(Attestations.append(log, caller, documentHash, originalHash, now))
   };

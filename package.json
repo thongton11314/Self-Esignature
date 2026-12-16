@@ -8,7 +8,9 @@
     "prebuild": "node scripts/copy-pdfjs-assets.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "icp:test": "node scripts/icp-smoke-test.mjs"
+    "icp:test": "node scripts/icp-smoke-test.mjs",
+    "icp:space-test": "node scripts/icp-space-test.mjs",
+    "build:space": "node scripts/build-space.mjs"
   },
   "repository": {
     "type": "git",

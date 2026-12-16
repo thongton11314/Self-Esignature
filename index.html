@@ -23,6 +23,7 @@
         </label>
         <button id="mySigBtn" class="btn" type="button">My signature</button>
         <button id="verifyBtn" class="btn" type="button" hidden title="Check who signed a PDF on the Internet Computer">Verify</button>
+        <button id="accountBtn" class="btn account-btn" type="button" hidden><span class="av" id="accountAvatar">?</span><span id="accountLabel">Sign in</span></button>
         <button id="finishBtn" class="btn primary" type="button" disabled>Finish</button>
       </div>
     </header>
@@ -47,6 +48,15 @@
           <span class="btn primary">Choose a file</span>
           <p class="small">Your file never leaves this device. Works offline once loaded.</p>
         </label>
+        <div class="no-file">
+          <p class="no-file-title">No file? Sign without one</p>
+          <div class="no-file-grid">
+            <button type="button" class="nf" id="nfText"><span>✍️</span><b>Type or paste text</b><small>An agreement, a message, terms from a website</small></button>
+            <button type="button" class="nf" id="nfScreen" hidden><span>🖥️</span><b>Capture your screen</b><small>A window or tab, signed as a picture</small></button>
+            <label class="nf" id="nfPhoto"><input type="file" accept="image/*" capture="environment" hidden id="photoInput" /><span>📷</span><b>Take a photo</b><small>Of a paper document</small></label>
+            <button type="button" class="nf" id="nfImage"><span>🖼️</span><b>Just my signature</b><small>Download it as an image for Word, Docs, email…</small></button>
+          </div>
+        </div>
       </section>
       <div id="pages" class="pages"></div>
     </main>
@@ -120,10 +130,12 @@
           <legend>Internet Identity <span class="muted">(optional)</span></legend>
           <div id="icpSignedOut">
             <p class="small">Sign in to also record this signature on the Internet Computer. Anyone can then check who signed this exact file and when. Only the file's fingerprint is recorded, never the file.</p>
-            <button type="button" class="btn" id="icpSignIn">Sign in with Internet Identity</button>
+            <button type="button" class="btn" id="icpSignIn"><span class="g">G</span>Continue with Google</button>
+            <button type="button" class="btn ghost" id="icpSignInOther">Other ways to sign in</button>
           </div>
           <div id="icpSignedIn" hidden>
             <div class="icp-who">Your ID <code id="icpPrincipal"></code> <button type="button" class="btn small" id="icpSignOut">Sign out</button></div>
+            <p class="small" id="icpWhere"></p>
             <label class="check-row"><input type="checkbox" id="icpRecord" checked /> Record this signature on-chain with this ID</label>
           </div>
         </fieldset>
@@ -136,11 +148,113 @@
       </form>
     </dialog>
 
+    <!-- Account: sign in, your own space, funding -->
+    <dialog id="accountDialog" class="dialog">
+      <div class="dialog-body">
+        <div class="steps" id="acctSteps"><span></span><span></span><span></span></div>
+
+        <section data-acct="welcome">
+          <h2>Sign documents with your own ID</h2>
+          <p>Sign in once with Google. Internet Identity turns it into a private ID for this app, and that ID becomes your signature on the Internet Computer.</p>
+          <button type="button" class="btn primary big" id="acctGoogle"><span class="g">G</span>Continue with Google</button>
+          <div class="or">or</div>
+          <div class="row3">
+            <button type="button" class="btn" data-provider="">Passkey</button>
+            <button type="button" class="btn" data-provider="apple">Apple</button>
+            <button type="button" class="btn" data-provider="microsoft">Microsoft</button>
+          </div>
+          <p class="small center">No account is needed to sign: close this to sign without one. Your documents never leave this device either way.</p>
+        </section>
+
+        <section data-acct="nospace" hidden>
+          <h2>Welcome</h2>
+          <div class="kv"><b>Your ID</b><code class="acct-principal"></code></div>
+          <h3>Set up your signature space</h3>
+          <p>Your space is a small program on the Internet Computer that keeps your signature and the record of what you signed. You create it, you pay for it, and only you control it.</p>
+          <details class="why" open>
+            <summary>Why do I pay, and what do I get?</summary>
+            <ul>
+              <li><b>You pay the network, not us.</b> Running your space uses "cycles", the Internet Computer's fuel. Your payment turns into cycles inside your own space. The app's makers get nothing and hold nothing.</li>
+              <li><b>Not a subscription.</b> You pay once. Nothing renews or charges you again. Setting up costs about USD 1, each signature costs well under a cent, and staying online costs cents a year, so USD 5 lasts for years. Top up only when you want to.</li>
+              <li><b>You own it.</b> You are its only controller. Nobody else, including the app's makers, can read your signature, change your records or shut your space down. It keeps working with any copy of this open-source app.</li>
+              <li><b>Almost nothing is stored.</b> Only your signature and initials (change or delete them anytime) and the fingerprints of files you sign. Never your documents, file names or contacts.</li>
+            </ul>
+          </details>
+          <button type="button" class="btn primary big" id="acctSetup">Set up my space</button>
+        </section>
+
+        <section data-acct="fund" hidden>
+          <h2>Fund your space</h2>
+          <p>Pick an amount. It pays for setting up your space and for every signature after that.</p>
+          <p class="small live-rates" id="liveRates">Fetching live prices…</p>
+          <div class="opts" id="fundOpts">
+            <button type="button" class="opt" data-usd="5"><span>USD 5<small>Setup + years of everyday signing</small></span><span class="opt-c"></span></button>
+            <button type="button" class="opt sel" data-usd="10"><span>USD 10<small>Setup + tens of thousands of signatures</small></span><span class="opt-c"></span></button>
+            <button type="button" class="opt" data-usd="25"><span>USD 25<small>For a business with many signers</small></span><span class="opt-c"></span></button>
+          </div>
+          <button type="button" class="btn primary big" id="fundCard">Pay USD 10 by card</button>
+          <p class="small center">Card payment by CyclePay, run by the DFINITY Foundation (Stripe checkout). Cycles go straight to your ID. Nobody else holds your money.</p>
+          <details class="why">
+            <summary>I already have cycles or ICP</summary>
+            <p class="small">Send cycles to your ID below (from the <code>icp</code> tool, NNS or a wallet), or convert ICP to cycles there first. Then press "Use my balance".</p>
+            <div class="kv"><b>Your ID</b><code class="acct-principal"></code><b>Balance</b><span id="walletBal">…</span></div>
+            <button type="button" class="btn" id="fundUseBalance">Use my balance</button>
+          </details>
+          <div id="fundStatus" class="result" hidden></div>
+        </section>
+
+        <section data-acct="space" hidden>
+          <h2>Your signature space</h2>
+          <div class="good"><b class="ok" id="spaceState">✔ Running</b><span>You are its only owner. No subscription: it runs on what you put in.</span></div>
+          <div class="kv">
+            <b>Space</b><code id="spaceId"></code>
+            <b>Your ID</b><code class="acct-principal"></code>
+            <b>Signatures</b><span id="spaceCount">…</span>
+            <b>Saved signature</b><span id="spaceSig">…</span>
+          </div>
+          <div><b>Balance</b> <span class="small" id="spaceBal">…</span><div class="meter"><i id="spaceMeter"></i></div></div>
+          <div class="row3">
+            <button type="button" class="btn" id="spaceTopUp">Add USD 5</button>
+            <button type="button" class="btn" id="spaceEditSig">Change my signature</button>
+            <button type="button" class="btn" id="spaceDelSig">Delete it</button>
+          </div>
+          <div id="spaceMsg" class="result" hidden></div>
+        </section>
+
+        <div class="dialog-actions">
+          <button type="button" class="btn ghost" id="acctSignOut" hidden>Sign out</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="acctClose">Close</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Sign typed or pasted text -->
+    <dialog id="textDialog" class="dialog">
+      <form method="dialog" class="dialog-body">
+        <h2>Sign text</h2>
+        <p class="small">Type or paste what you agree to. It becomes a PDF on this device that you then sign like any document.</p>
+        <label class="field-label">Title
+          <input id="textTitle" class="input" type="text" placeholder="e.g. Agreement to the event terms" />
+        </label>
+        <label class="field-label">Text
+          <textarea id="textBody" class="input textarea" rows="10" placeholder="Paste the terms, message or agreement here"></textarea>
+        </label>
+        <label class="field-label">Where it came from (optional)
+          <input id="textSource" class="input" type="text" placeholder="e.g. https://example.com/terms or an email from Anna" />
+        </label>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="textCancel">Cancel</button>
+          <button type="button" class="btn primary" id="textMake">Continue to sign</button>
+        </div>
+      </form>
+    </dialog>
+
     <!-- Verify a signed PDF against the on-chain log -->
     <dialog id="verifyDialog" class="dialog">
       <form method="dialog" class="dialog-body">
         <h2>Verify a signed file</h2>
-        <p class="small">Open a signed PDF (or the original document). Its fingerprint is looked up in the public signature log on the Internet Computer. The file stays on this device.</p>
+        <p class="small">Open a signed PDF (or the original document). Its fingerprint is looked up in the signer's space and the shared log on the Internet Computer. The file stays on this device.</p>
         <label class="upload-box">
           <input id="verifyInput" type="file" hidden />
           <span id="verifyLabel">Choose a file</span>

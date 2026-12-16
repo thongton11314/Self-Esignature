@@ -45,6 +45,7 @@ export class SignatureLog {
     if ('ok' in res) return toRecord(res.ok);
     const e = res.err;
     if ('anonymousCaller' in e) throw new Error('Sign in with Internet Identity first.');
+    if ('notOwner' in e) throw new Error('This space belongs to someone else (not the owner).');
     if ('rateLimited' in e) throw new Error(`Too many signatures from this ID. Try again in ${Math.ceil(Number(e.rateLimited.retryAfterSeconds) / 60)} min.`);
     throw new Error(`The signature log refused this file: ${e.invalidHash}`);
   }

@@ -10,6 +10,8 @@ module {
     timestamp : Int;
   };
 
+  type Image = { data : Blob; mime : Text; updatedAt : Int };
+
   type OldActor = {};
 
   type NewActor = {
@@ -18,6 +20,9 @@ module {
       byHash : Map.Map<Blob, List.List<Nat>>;
       bySigner : Map.Map<Principal, List.List<Nat>>;
     };
+    config : { var owner : ?Principal };
+    profile : { var signature : ?Image; var initials : ?Image };
+    spaces : Map.Map<Principal, Principal>;
   };
 
   public func migration(_ : OldActor) : NewActor {
@@ -27,6 +32,9 @@ module {
         byHash = Map.empty();
         bySigner = Map.empty();
       };
+      config = { var owner = null };
+      profile = { var signature = null; var initials = null };
+      spaces = Map.empty();
     }
   };
 }
