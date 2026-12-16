@@ -167,9 +167,9 @@ dependencies = [
 
 [[package]]
 name = "candid_parser"
-version = "0.2.4"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75daa0ef508c92f38dd0eaaaae7d13f317b68ab73c875068257348574a6bcce2"
+checksum = "24f227d3d1fbaef2f0d36b16e40177134971d2ddc5667eaa515c807b2a2f55df"
 dependencies = [
  "anyhow",
  "candid",
