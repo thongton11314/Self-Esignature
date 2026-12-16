@@ -317,7 +317,7 @@ await check('the community canister emails only its own fixed text', async () =>
   const setShared = (arg) => icp('canister', 'call', 'signatures', 'setMailer', arg);
   try {
     // The community canister needs the app's address, so it can check links.
-    assert.match(setShared(`(opt record { kind = variant { webhook }; url = "${url}"; apiKey = "k"; from = "sign@example.com"; appUrl = null })`), /needs the app's address/);
+    assert.match(setShared(`(opt record { kind = variant { webhook }; url = "${url}"; apiKey = "k"; from = "sign@example.com"; appUrl = null })`), /needs the app\\?'s address/);
     setShared(`(opt record { kind = variant { webhook }; url = "${url}"; apiKey = "k"; from = "sign@example.com"; appUrl = opt "${base}" })`);
     const r = await req.create(carol, shared, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1, code: '246810' }] });
     const link = signLink(base, { space: shared, id: r.id, slot: 0, secret: r.links[0].secret, key: null });
