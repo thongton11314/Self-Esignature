@@ -25,6 +25,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          # Optional: turn on Internet Identity signing (see docs/icp.md).
+          VITE_SIGNATURES_CANISTER_ID: ${{ vars.SIGNATURES_CANISTER_ID }}
+          VITE_II_DERIVATION_ORIGIN: ${{ vars.II_DERIVATION_ORIGIN }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

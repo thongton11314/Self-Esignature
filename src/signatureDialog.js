@@ -204,6 +204,7 @@ $('#sigSave').addEventListener('click', async () => {
   if (tab === 'type' && kind === 'signature') store.set('name', $('#typeName').value.trim());
   const sig = { dataUrl: canvas.toDataURL('image/png'), w: canvas.width, h: canvas.height };
   store.set(kind, sig);
+  window.dispatchEvent(new CustomEvent('esign:signature-saved', { detail: { kind, sig } }));
   close(sig);
 });
 

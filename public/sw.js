@@ -1,5 +1,5 @@
 // Offline support: cache the app shell and every asset it loads.
-const CACHE = 'self-esign-v1';
+const CACHE = 'self-esign-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -17,7 +17,9 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  // Never cache Internet Computer API calls (same origin on an ICP-hosted copy).
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
   if (req.mode === 'navigate') {
     // Network first so updates arrive; fall back to the cached shell offline.
     e.respondWith(

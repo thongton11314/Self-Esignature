@@ -163,15 +163,27 @@ async function addCertificatePage(doc, info) {
   row('SIGNED BY', info.email ? `${info.name} <${info.email}>` : info.name);
   row('SIGNED AT', `${info.when.toISOString()} (UTC)  /  ${info.when.toLocaleString()} ${info.tz ? `(${info.tz})` : ''}`);
   row('ORIGINAL DOCUMENT FINGERPRINT (SHA-256)', info.originalHash || 'unavailable (open the app over https to enable)');
+  if (info.icp) {
+    row('SIGNER\'S INTERNET IDENTITY (ICP PRINCIPAL)', info.icp.principal);
+  }
   row('DEVICE', info.device);
   row('METHOD', 'Electronic signature applied with Self e-Signature. The document was processed entirely on the signer\'s device; it was not uploaded to any server.');
+  if (info.icp) {
+    row(
+      'ON-CHAIN RECORD',
+      `When this file was saved, its SHA-256 fingerprint was recorded on the Internet Computer (signature log canister ${info.icp.canisterId}) ` +
+        'by the Internet Identity above, with the time of recording. The record is public and cannot be changed or deleted. ' +
+        `To check it, open ${info.icp.verifyUrl}, choose Verify and select this file.`,
+    );
+  }
 
   y -= 6;
   page.drawLine({ start: { x: left, y }, end: { x: 612 - left, y }, thickness: 0.5, color: rgb(0.84, 0.86, 0.9) });
   y -= 16;
-  const note =
-    'To check this document later, compare its SHA-256 fingerprint with the one shown to the signer when it was saved. ' +
-    'Any change to the file changes the fingerprint.';
+  const note = info.icp
+    ? 'Any change to this file, even re-saving it, changes its fingerprint, and the on-chain record will then no longer match.'
+    : 'To check this document later, compare its SHA-256 fingerprint with the one shown to the signer when it was saved. ' +
+      'Any change to the file changes the fingerprint.';
   for (const line of wrap(font, note, 9, maxW)) {
     page.drawText(line, { x: left, y, size: 9, font, color: rgb(0.36, 0.4, 0.47) });
     y -= 12;
@@ -184,8 +196,10 @@ async function addCertificatePage(doc, info) {
  * @param {Uint8Array} o.bytes original PDF bytes
  * @param {import('pdfjs-dist').PDFDocumentProxy} o.pdfjsDoc the same document opened in pdf.js
  * @param {Array} o.fields placed fields; x/y/w/h are fractions of the displayed page
+ * @param {{principal: string, canisterId: string, verifyUrl: string} | null} [o.icp]
+ *   when set, the certificate names the signer's Internet Identity and the on-chain record
  */
-export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer, addCertificate }) {
+export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer, addCertificate, icp = null }) {
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   const pages = doc.getPages();
   const RES = 3; // pixels per PDF point for the stamped images
@@ -222,12 +236,14 @@ export async function buildSignedPdf({ bytes, pdfjsDoc, fields, fileName, signer
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
       originalHash,
       device: navigator.userAgent,
+      icp,
     });
   }
 
   doc.setModificationDate(when);
   doc.setProducer('Self e-Signature');
   if (signer.name) doc.setAuthor(signer.name);
+  if (icp) doc.setKeywords([`icp-principal:${icp.principal}`, `icp-signature-log:${icp.canisterId}`]);
   const out = await doc.save();
   return { bytes: out, hash: await sha256Hex(out), originalHash };
 }

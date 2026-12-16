@@ -5,9 +5,11 @@ import '@fontsource/caveat/400.css';
 import '@fontsource/homemade-apple/400.css';
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { $, $$, clamp, toast, store, initialsOf } from './util.js';
+import { $, $$, clamp, toast, store, initialsOf, sha256Hex } from './util.js';
 import { openSignatureDialog } from './signatureDialog.js';
+import { PDFDocument } from 'pdf-lib';
 import { buildSignedPdf, imageToPdf, measureTextField, CHECK_SVG } from './pdf.js';
+import { setupNoFile } from './nofile.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const ASSETS = new URL(`${import.meta.env.BASE_URL}pdfjs/`, location.href).href;
@@ -392,7 +394,11 @@ const drop = $('#drop');
 ['dragleave', 'drop'].forEach((t) =>
   window.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }),
 );
-window.addEventListener('drop', (e) => openFile(e.dataTransfer?.files?.[0]));
+window.addEventListener('drop', (e) => {
+  const file = e.dataTransfer?.files?.[0];
+  if ($('#verifyDialog').open) verifyFile(file);
+  else openFile(file);
+});
 
 $('#mySigBtn').addEventListener('click', async () => {
   const sig = await openSignatureDialog('signature');
@@ -431,6 +437,23 @@ $('#finishBtn').addEventListener('click', () => {
 });
 $('#finishCancel').addEventListener('click', () => finishDlg.close());
 
+function showResult(res) {
+  const out = $('#finishResult');
+  out.innerHTML = '';
+  out.append(
+    document.createTextNode('Done. Fingerprint of the signed file (SHA-256):'),
+    document.createElement('br'),
+    Object.assign(document.createElement('code'), { textContent: res.hash || 'unavailable over plain http' }),
+  );
+  if (res.record) {
+    out.append(
+      document.createElement('br'),
+      document.createTextNode(`Recorded on the Internet Computer as record #${res.record.id} at ${res.record.time.toLocaleString()}.`),
+    );
+  }
+  out.hidden = false;
+}
+
 async function produce() {
   const name = $('#signerName').value.trim();
   const email = $('#signerEmail').value.trim();
@@ -442,31 +465,39 @@ async function produce() {
   store.set('name', name || store.get('name'));
   store.set('email', email || null);
   const file = outFileName();
-  if (lastOutput?.file === file) return lastOutput;
+  const principal = icp?.principal();
+  const space = account?.currentSpace() ?? null;
+  const logId = space || icp?.sharedId;
+  const onChain = !!(principal && logId && $('#icpRecord').checked);
+  if (lastOutput?.file === file && (!onChain || lastOutput.record)) return lastOutput;
   const btns = $$('#finishDialog .dialog-actions .btn');
   btns.forEach((b) => (b.disabled = true));
   try {
-    const res = await buildSignedPdf({
-      bytes: state.bytes,
-      pdfjsDoc: state.pdf,
-      fields: state.fields,
-      fileName: state.fileName,
-      signer: { name, email },
-      addCertificate: $('#addAudit').checked,
-    });
-    lastOutput = { ...res, file };
-    const out = $('#finishResult');
-    out.innerHTML = '';
-    out.append(
-      document.createTextNode('Done. Fingerprint of the signed file (SHA-256):'),
-      document.createElement('br'),
-      Object.assign(document.createElement('code'), { textContent: res.hash || 'unavailable over plain http' }),
-    );
-    out.hidden = false;
+    if (lastOutput?.file !== file) {
+      const res = await buildSignedPdf({
+        bytes: state.bytes,
+        pdfjsDoc: state.pdf,
+        fields: state.fields,
+        fileName: state.fileName,
+        signer: { name, email },
+        addCertificate: $('#addAudit').checked,
+        icp: onChain ? { principal, canisterId: logId, verifyUrl: verifyUrl() } : null,
+      });
+      lastOutput = { ...res, file, record: null };
+    }
+    if (onChain) {
+      if (!lastOutput.hash) throw new Error('Recording on-chain needs the app to be opened over https.');
+      toast('Recording on the Internet Computer…', 8000);
+      // Same bytes on a retry, so a failed call can simply be tried again.
+      lastOutput.record = await icp.attest(lastOutput.hash, lastOutput.originalHash, space);
+      toast('Recorded on the Internet Computer.');
+    }
+    showResult(lastOutput);
     return lastOutput;
   } catch (err) {
     console.error(err);
-    toast(`Could not create the signed PDF: ${err.message || err}`, 6000);
+    const what = lastOutput && onChain && !lastOutput.record ? 'Could not record the signature on-chain' : 'Could not create the signed PDF';
+    toast(`${what}: ${err.message || err}. Try again, or untick the on-chain option.`, 8000);
     return null;
   } finally {
     btns.forEach((b) => (b.disabled = false));
@@ -474,7 +505,7 @@ async function produce() {
 }
 
 // Any edit to the options invalidates the cached output.
-['#signerName', '#signerEmail', '#addAudit', '#outName'].forEach((id) =>
+['#signerName', '#signerEmail', '#addAudit', '#outName', '#icpRecord'].forEach((id) =>
   $(id).addEventListener('input', () => (lastOutput = null)),
 );
 
@@ -506,5 +537,136 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
+// ------------------------------------------------- Internet Identity (optional)
+// Only when a signature-log canister is configured: at build time, or by the
+// ic_env cookie an ICP-hosted copy receives. Otherwise none of this loads.
+let icp = null;
+const icpConfigured = !!(import.meta.env.VITE_SIGNATURES_CANISTER_ID || import.meta.env.VITE_SPACES) || /(?:^|;\s*)ic_env=/.test(document.cookie);
+
+function verifyUrl() {
+  return `${location.origin}${location.pathname}#verify`;
+}
+
+let account = null;
+
+function renderIcp() {
+  const principal = icp.principal();
+  const space = account?.currentSpace();
+  $('#icpSignedOut').hidden = !!principal;
+  $('#icpSignedIn').hidden = !principal;
+  $('#icpPrincipal').textContent = principal || '';
+  $('#icpWhere').textContent = space
+    ? `Recorded in your own space ${space}.`
+    : icp.sharedId
+      ? 'You have no space yet, so this goes to the shared public log. Set up your own space from your account.'
+      : 'Set up your space from your account to record signatures.';
+  $('#icpRecord').disabled = !space && !icp.sharedId;
+  lastOutput = null;
+}
+
+async function setupIcp() {
+  $('#verifyBtn').hidden = false;
+  $('#icpBox').hidden = false;
+  account = await import('./account.js');
+  account.setupAccount(icp, { onStateChange: renderIcp });
+  renderIcp();
+  const signIn = (provider) =>
+    // Straight from the click, so the browser lets Internet Identity open.
+    icp.signIn(provider).then(
+      async () => { await account.reloadSpace(); toast('Signed in with Internet Identity.'); },
+      (err) => { console.error(err); toast(`Sign-in did not complete: ${err.message || err}`, 5000); },
+    );
+  $('#icpSignIn').addEventListener('click', () => signIn('google'));
+  $('#icpSignInOther').addEventListener('click', () => signIn(null));
+  $('#icpSignOut').addEventListener('click', async () => {
+    await icp.signOut();
+    await account.reloadSpace();
+  });
+  if (location.hash === '#verify') openVerify();
+  if (location.hash === '#account') account.openAccount();
+}
+
+const icpReady = icpConfigured
+  ? import('./icp/index.js')
+      .then(async (m) => {
+        icp = m.createIcp();
+        if (icp) await setupIcp();
+        return icp;
+      })
+      .catch((err) => {
+        console.error('Internet Identity is unavailable:', err);
+        return null;
+      })
+  : Promise.resolve(null);
+
+setupNoFile(openFile);
+
+// ------------------------------------------------------------------ verify
+const verifyDlg = $('#verifyDialog');
+
+function openVerify() {
+  $('#verifyResult').innerHTML = '';
+  $('#verifyLabel').textContent = 'Choose a file';
+  verifyDlg.showModal();
+}
+
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+
+async function verifyFile(file) {
+  if (!file || !icp) return;
+  const out = $('#verifyResult');
+  $('#verifyLabel').textContent = file.name;
+  out.replaceChildren(el('div', { textContent: 'Checking…' }));
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const hash = await sha256Hex(bytes);
+    if (!hash) throw new Error('Verifying needs the app to be opened over https.');
+    // A signed PDF names the log it was recorded in (the signer's own space).
+    let logId = null;
+    try {
+      const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+      logId = (doc.getKeywords() || '').match(/icp-signature-log:([a-z0-9-]+)/)?.[1] ?? null;
+    } catch { /* not a PDF, or unreadable: check the shared log only */ }
+    const records = await icp.findByHash(hash, logId);
+    const me = icp.principal();
+    const items = records.map((r) => {
+      const signedFile = r.documentHash === hash;
+      return el(
+        'div',
+        { className: `verify-record${signedFile ? '' : ' original'}` },
+        el('b', { textContent: signedFile ? '✔ This exact file was signed' : '✔ This document was signed (this is the original, before signing)' }),
+        el('div', {}, 'By ', el('code', { textContent: r.signer }), r.signer === me ? ' (you)' : ''),
+        el('div', { textContent: `On ${r.time.toLocaleString()} (${r.time.toISOString()} UTC) · record #${r.id}` }),
+        el('div', { className: 'hash' }, r.log === icp.sharedId ? 'In the shared public log ' : "In the signer's own space ", el('code', { textContent: r.log })),
+      );
+    });
+    if (!items.length) {
+      items.push(
+        el(
+          'div',
+          { className: 'verify-none' },
+          el('b', { textContent: 'No on-chain record for this file' }),
+          el('div', { textContent: 'Either it was not recorded, or it is not the exact file that was signed. Any change, even re-saving it, changes its fingerprint.' }),
+        ),
+      );
+    }
+    out.replaceChildren(el('div', { className: 'hash' }, 'SHA-256 ', el('code', { textContent: hash })), ...items);
+  } catch (err) {
+    console.error(err);
+    out.replaceChildren(el('div', { className: 'verify-none', textContent: `Could not check this file: ${err.message || err}` }));
+  }
+}
+
+$('#verifyBtn').addEventListener('click', openVerify);
+$('#verifyClose').addEventListener('click', () => verifyDlg.close());
+$('#verifyInput').addEventListener('change', (e) => {
+  verifyFile(e.target.files?.[0]);
+  e.target.value = '';
+});
+
 // Expose a tiny hook for automated tests.
-window.__esign = { state, initialsOf };
+window.__esign = { state, initialsOf, icpReady, account: () => account };
