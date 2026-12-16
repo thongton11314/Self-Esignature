@@ -3,7 +3,7 @@
 import { $, $$, toast, store } from './util.js';
 import { buildSignedPdf } from './pdf.js';
 import { parseLink, signLink, ownerLink, b64url, fromB64url, newCode } from './icp/requests.js';
-import { remind, canWebhook } from './reminders.js';
+import { remind } from './reminders.js';
 
 let icp;
 let account;
@@ -196,6 +196,16 @@ function codeField(s) {
   return el('label', { className: 'code-field', title: 'The signer needs this code as well as the link. Tell it to them by phone or text, not in the same email.' }, box, ' Access code ', input);
 }
 
+const mailers = new Map();
+/** The email service of a space (cached), or null. */
+function mailerOf(space) {
+  if (!mailers.has(space)) mailers.set(space, icp.requests.mailer(space).catch(() => null));
+  return mailers.get(space);
+}
+export function forgetMailer(space) {
+  mailers.delete(space);
+}
+
 function linkRow(space, id, key, meta, l, { reminder = false } = {}) {
   const s = meta.signers[l.slot];
   // With an access code the key stays out of the link; the canister releases it for the right code.
@@ -205,13 +215,22 @@ function linkRow(space, id, key, meta, l, { reminder = false } = {}) {
     await navigator.clipboard?.writeText(url);
     toast(`Link for ${s.name} copied. Send it only to them.`);
   };
-  const mail = el('button', { type: 'button', className: 'btn small', textContent: reminder ? 'Remind' : s.email || canWebhook ? 'Email' : 'Share' });
+  const mail = el('button', { type: 'button', className: 'btn small', textContent: reminder ? 'Remind' : s.email ? 'Email' : 'Share' });
+  // The canister emails coded (keyless) links when an email service is set up.
+  mailerOf(space).then((m) => {
+    if (m && l.code && s.email) mail.textContent = reminder ? 'Email reminder' : 'Email invite';
+  });
   mail.onclick = async () => {
+    mail.disabled = true;
     try {
-      const how = await remind({ email: s.email, name: s.name, title: meta.title, link: url, from: meta.from, reminder });
-      if (how === 'sent') toast(`Sent to ${s.email}.`);
+      const m = await mailerOf(space);
+      const viaService = m && l.code ? async (to, subject, text) => icp.requests.sendInvite(await icp.identity(), space, id, l.slot, { to, subject, text }) : null;
+      const how = await remind({ email: s.email, name: s.name, title: meta.title, link: url, from: meta.from, reminder, coded: !!l.code, viaService });
+      if (how === 'sent') toast(`Emailed to ${s.email}. Give them the access code another way.`, 5000);
     } catch (err) {
-      toast(err.message, 5000);
+      toast(err.message, 6000);
+    } finally {
+      mail.disabled = false;
     }
   };
   const code = l.code ? el('span', { className: 'code-chip', title: 'Tell them this code by phone or text, not with the link.', textContent: `Code ${l.code}` }) : null;
@@ -391,6 +410,7 @@ const KIND = {
   linkReplaced: 'Link replaced by the sender',
   wrongCode: 'Entered a wrong access code',
   unlocked: 'Entered the right access code',
+  invited: 'Invite emailed',
   extended: 'Deadline extended',
   documentDeleted: 'Encrypted document deleted by the sender',
 };

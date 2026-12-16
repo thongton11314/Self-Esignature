@@ -132,6 +132,7 @@ export function requestError(e) {
     invalid: `Refused: ${v}`,
     wrongCode: `That access code is wrong. ${v?.attemptsLeft} tries left.`,
     codeLocked: 'Too many wrong access codes. Ask the sender for a new link.',
+    mailFailed: `The email could not be sent: ${v}`,
   }[k];
   const err = new Error(msg || `Refused: ${k}`);
   err.code = k;
@@ -356,6 +357,23 @@ export class Requests {
     const lock = code ? [await codeLock(secret, code, key)] : [];
     unwrap(await (await this.actor(identity, space)).replaceLink(BigInt(id), BigInt(slot), await sha256(secret), lock));
     return { slot, secret, code };
+  }
+
+  /** Email settings of a space or the community canister (never includes the key). */
+  async mailer(space) {
+    const m = (await (await this.actor(null, space)).mailer())[0];
+    return m ? { kind: Object.keys(m.kind)[0], url: m.url, from: m.from } : null;
+  }
+
+  /** Owner of a space: set or clear the email service. */
+  async setMailer(identity, space, cfg) {
+    const arg = cfg ? [{ kind: { [cfg.kind]: null }, url: cfg.url, apiKey: cfg.apiKey, from: cfg.from }] : [];
+    unwrap(await (await this.actor(identity, space)).setMailer(arg));
+  }
+
+  /** Emails one signer their link. The text may only hold keyless (access-code) links. */
+  async sendInvite(identity, space, id, slot, { to, subject, text }) {
+    unwrap(await (await this.actor(identity, space)).sendInvite(BigInt(id), BigInt(slot), { to, subject, text }));
   }
 
   async extend(identity, space, id, days) {

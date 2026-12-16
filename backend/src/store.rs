@@ -38,6 +38,7 @@ pub struct Config {
     pub distinct_signers: u64,
 }
 candid_storable!(Config);
+candid_storable!(crate::mail::MailerCell);
 
 #[derive(CandidType, Deserialize, Clone, Debug)]
 pub struct AttRec {
@@ -97,6 +98,8 @@ pub struct Slot {
     /// Access code: (verifier, wrapped document key). Optional so older records still decode.
     pub code: Option<(Vec<u8>, Vec<u8>)>,
     pub wrong_codes: Option<u32>,
+    /// Invites emailed for this link.
+    pub invites: Option<u32>,
 }
 
 /// A request without its document, details and trail (those have their own maps).
@@ -180,6 +183,8 @@ thread_local! {
     pub static EVENTS: RefCell<StableBTreeMap<[u8; 16], EventRec, Mem>> = RefCell::new(StableBTreeMap::init(mem(9)));
     /// owner (30) ++ id (8): each person's requests
     pub static BY_OWNER: RefCell<StableBTreeMap<[u8; 38], (), Mem>> = RefCell::new(StableBTreeMap::init(mem(10)));
+    /// Email service settings (see mail.rs).
+    pub static MAILER: RefCell<StableCell<crate::mail::MailerCell, Mem>> = RefCell::new(StableCell::init(mem(11), crate::mail::MailerCell(None)));
 }
 
 fn mem(id: u8) -> Mem {

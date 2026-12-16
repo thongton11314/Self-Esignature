@@ -4,6 +4,7 @@
 //   icp network start -d && icp deploy signatures && npm run build:space && npm run icp:requests-test
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { Ed25519KeyIdentity } from '@icp-sdk/core/identity';
 import { Spaces, T } from '../src/icp/space.js';
@@ -233,6 +234,50 @@ await check('an access code keeps a leaked link from opening the document', asyn
   const kinds = (await req.audit(alice, space, r2.id)).map((e) => e.kind);
   assert.equal(kinds.filter((k) => k === 'wrongCode').length, 5);
   assert.ok(kinds.includes('unlocked'));
+});
+
+await check('email invites go out through the owner\'s email service, for coded links only', async () => {
+  // A stand-in email service on this machine records what the canister sends.
+  const got = [];
+  const server = createServer((rq, rs) => {
+    let body = '';
+    rq.on('data', (c) => (body += c));
+    rq.on('end', () => {
+      got.push({ auth: rq.headers.authorization, idem: rq.headers['idempotency-key'], body: JSON.parse(body) });
+      rs.writeHead(200, { 'content-type': 'application/json' }).end('{"id":"ok"}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const url = `http://127.0.0.1:${server.address().port}/send`;
+  try {
+    await assert.rejects(req.setMailer(mallory, space, { kind: 'webhook', url, apiKey: 'k', from: 'sign@example.com' }), code('notOwner'));
+    await req.setMailer(alice, space, { kind: 'webhook', url, apiKey: 'send-only-key', from: 'sign@example.com' });
+    assert.deepEqual(await req.mailer(space), { kind: 'webhook', url, from: 'sign@example.com' }, 'the key is never returned');
+    const r = await req.create(alice, space, { bytes: doc.subarray(0, 5000), meta, signers: [{ order: 1, code: '135790' }, { order: 2 }] });
+    const coded = signLink(base, { space, id: r.id, slot: 0, secret: r.links[0].secret, key: null });
+    const keyed = signLink(base, { space, id: r.id, slot: 1, secret: r.links[1].secret, key: r.key });
+    const text = (link) => `Hi Bob,\n\nPlease sign:\n\n${link}\n\nYou will get the access code separately.\n`;
+    await req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'Please sign "Lease"', text: text(coded) });
+    assert.equal(got.length, 1);
+    assert.equal(got[0].auth, 'Bearer send-only-key');
+    assert.equal(got[0].body.to, 'bob@example.com');
+    assert.ok(got[0].body.text.includes(coded) && !got[0].body.text.includes('135790'), 'link without key or code');
+    assert.ok(got[0].idem && got[0].body.idempotencyKey === got[0].idem, 'idempotency key');
+    await assert.rejects(req.sendInvite(alice, space, r.id, 1, { to: 'dave@example.com', subject: 'x', text: text(keyed) }), (e) => /access code/.test(e.message));
+    await assert.rejects(req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'x', text: text(keyed) }), (e) => /access code/.test(e.message));
+    await assert.rejects(req.sendInvite(mallory, space, r.id, 0, { to: 'bob@example.com', subject: 'x', text: text(coded) }), code('notOwner'));
+    await req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'Reminder', text: text(coded) });
+    await req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'Reminder', text: text(coded) });
+    await assert.rejects(req.sendInvite(alice, space, r.id, 0, { to: 'bob@example.com', subject: 'Reminder', text: text(coded) }), code('rateLimited'));
+    assert.equal(got.length, 3, 'one email per invite, three per link at most');
+    const trail = await req.audit(alice, space, r.id);
+    assert.equal(trail.filter((e) => e.kind === 'invited').length, 3);
+    assert.ok(!JSON.stringify(trail, (k, v) => (typeof v === 'bigint' ? String(v) : v)).includes('bob@example.com'), 'the address is not kept');
+    await req.setMailer(alice, space, null);
+    assert.equal(await req.mailer(space), null);
+  } finally {
+    server.close();
+  }
 });
 
 await check('each link has a write budget', async () => {

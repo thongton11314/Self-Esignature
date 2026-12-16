@@ -188,6 +188,44 @@ async function payByCard(usd, canisterId, statusEl) {
 /** Rough cycles per free signature, storage for years included (about USD 0.0001). */
 const CYCLES_PER_SIGNATURE = 70_000_000;
 
+/** Email invite settings for the signed-in owner's space. */
+export async function openMail() {
+  const space = currentSpace();
+  if (!space) return;
+  const dlg = $('#mailDialog');
+  const msg = (text, ok = true) => {
+    $('#mailMsg').hidden = !text;
+    $('#mailMsg').className = `result ${ok ? 'ok' : 'error'}`;
+    $('#mailMsg').textContent = text || '';
+  };
+  msg('');
+  $('#mailKey').value = '';
+  const m = await icp.requests.mailer(space).catch(() => null);
+  $('#mailKind').value = m?.kind || 'resend';
+  $('#mailUrl').value = m?.url || 'https://api.resend.com/emails';
+  $('#mailFrom').value = m?.from || '';
+  $('#mailKey').placeholder = m ? 'Saved. Enter it again to change settings' : 'Use a send-only key';
+  $('#mailKey').required = !m;
+  msg(m ? `On: invites go out through ${new URL(m.url).host}.` : '');
+  dlg.showModal();
+}
+
+async function saveMail(off) {
+  const space = currentSpace();
+  try {
+    const key = $('#mailKey').value.trim();
+    if (!off && !key) throw new Error('Enter the API key again to save changes.');
+    await icp.requests.setMailer(await icp.identity(), space, off ? null : { kind: $('#mailKind').value, url: $('#mailUrl').value.trim(), apiKey: key, from: $('#mailFrom').value.trim() });
+    (await import('./requests.js')).forgetMailer(space);
+    $('#mailDialog').close();
+    toast(off ? 'Email invites are off.' : 'Email invites are on.');
+  } catch (err) {
+    $('#mailMsg').hidden = false;
+    $('#mailMsg').className = 'result error';
+    $('#mailMsg').textContent = err.message || String(err);
+  }
+}
+
 export async function openSupport() {
   const d = $('#supportDialog');
   message($('#supMsg'), '');
@@ -235,6 +273,14 @@ export function setupAccount(icpApi, { onStateChange }) {
 
   $('#acctSetup').addEventListener('click', renderFund);
   for (const id of ['#acctSupport', '#spaceSupport']) $(id).addEventListener('click', () => { dlg.close(); openSupport(); });
+  $('#spaceMail').addEventListener('click', () => { dlg.close(); openMail(); });
+  $('#mailForm').addEventListener('submit', (e) => { e.preventDefault(); saveMail(false); });
+  $('#mailOff').addEventListener('click', () => saveMail(true));
+  $('#mailClose').addEventListener('click', () => $('#mailDialog').close());
+  $('#mailKind').addEventListener('change', () => {
+    if ($('#mailKind').value === 'resend') $('#mailUrl').value = 'https://api.resend.com/emails';
+    else if ($('#mailUrl').value.includes('resend.com')) $('#mailUrl').value = '';
+  });
   $('#supClose').addEventListener('click', () => $('#supportDialog').close());
   $$('#supportDialog [data-donate]').forEach((b) =>
     b.addEventListener('click', async () => {

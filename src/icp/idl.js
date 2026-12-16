@@ -78,6 +78,7 @@ export const idlFactory = ({ IDL }) => {
     invalid: IDL.Text,
     wrongCode: IDL.Record({ attemptsLeft: IDL.Nat }),
     codeLocked: IDL.Null,
+    mailFailed: IDL.Text,
   });
   const EventKind = IDL.Variant({
     created: IDL.Null,
@@ -93,6 +94,7 @@ export const idlFactory = ({ IDL }) => {
     documentDeleted: IDL.Null,
     wrongCode: IDL.Null,
     unlocked: IDL.Null,
+    invited: IDL.Null,
   });
   const Event = IDL.Record({
     at: IDL.Int,
@@ -103,6 +105,10 @@ export const idlFactory = ({ IDL }) => {
     version: IDL.Nat,
   });
   const CodeLock = IDL.Record({ verifier: IDL.Vec(IDL.Nat8), wrappedKey: IDL.Vec(IDL.Nat8) });
+  const MailerKind = IDL.Variant({ resend: IDL.Null, webhook: IDL.Null });
+  const MailerConfig = IDL.Record({ kind: MailerKind, url: IDL.Text, apiKey: IDL.Text, from: IDL.Text });
+  const MailerInfo = IDL.Record({ kind: MailerKind, url: IDL.Text, from: IDL.Text });
+  const Invite = IDL.Record({ to: IDL.Text, subject: IDL.Text, text: IDL.Text });
   const NewRequest = IDL.Record({
     originalHash: IDL.Vec(IDL.Nat8),
     size: IDL.Nat,
@@ -120,6 +126,10 @@ export const idlFactory = ({ IDL }) => {
     revokeRequest: IDL.Func([IDL.Nat], [R(IDL.Null)], []),
     replaceLink: IDL.Func([IDL.Nat, IDL.Nat, IDL.Vec(IDL.Nat8), IDL.Opt(CodeLock)], [R(IDL.Null)], []),
     unlockKey: IDL.Func([IDL.Nat, LinkAuth, IDL.Vec(IDL.Nat8)], [R(IDL.Vec(IDL.Nat8))], []),
+    // Email invites through an outside email service (keyless, coded links only).
+    setMailer: IDL.Func([IDL.Opt(MailerConfig)], [R(IDL.Null)], []),
+    mailer: IDL.Func([], [IDL.Opt(MailerInfo)], ['query']),
+    sendInvite: IDL.Func([IDL.Nat, IDL.Nat, Invite], [R(IDL.Null)], []),
     extendRequest: IDL.Func([IDL.Nat, IDL.Int], [R(IDL.Null)], []),
     deleteDocument: IDL.Func([IDL.Nat], [R(IDL.Null)], []),
     listRequests: IDL.Func([IDL.Nat, IDL.Nat], [IDL.Vec(RequestSummary)], ['query']),

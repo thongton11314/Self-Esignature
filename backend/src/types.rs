@@ -289,6 +289,8 @@ pub enum RequestError {
     },
     #[serde(rename = "codeLocked")]
     CodeLocked,
+    #[serde(rename = "mailFailed")]
+    MailFailed(String),
 }
 
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,6 +321,40 @@ pub enum EventKind {
     WrongCode,
     #[serde(rename = "unlocked")]
     Unlocked,
+    #[serde(rename = "invited")]
+    Invited,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub enum MailerKind {
+    #[serde(rename = "resend")]
+    Resend,
+    #[serde(rename = "webhook")]
+    Webhook,
+}
+
+/// An outside email service the canister calls to send invites.
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct MailerConfig {
+    pub kind: MailerKind,
+    pub url: String,
+    #[serde(rename = "apiKey")]
+    pub api_key: String,
+    pub from: String,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct MailerInfo {
+    pub kind: MailerKind,
+    pub url: String,
+    pub from: String,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct Invite {
+    pub to: String,
+    pub subject: String,
+    pub text: String,
 }
 
 /// One audit-trail entry, time-stamped by the Internet Computer.

@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 
@@ -53,6 +54,28 @@ const space = await owner.evaluate(async () => {
 });
 console.log('owner space', space);
 
+// Email invites: the owner points their space at an email service (a stand-in on this machine).
+const mails = [];
+const mailServer = createServer((rq, rs) => {
+  let body = '';
+  rq.on('data', (c) => (body += c));
+  rq.on('end', () => {
+    mails.push(JSON.parse(body));
+    rs.writeHead(200).end('{}');
+  });
+});
+await new Promise((ok) => mailServer.listen(0, '127.0.0.1', ok));
+await owner.evaluate(() => window.__esign.account().openAccount());
+await owner.click('#spaceMail');
+await owner.waitForSelector('#mailDialog[open]');
+await owner.selectOption('#mailKind', 'webhook');
+await owner.fill('#mailUrl', `http://127.0.0.1:${mailServer.address().port}/send`);
+await owner.fill('#mailKey', 'send-only-key');
+await owner.fill('#mailFrom', 'Signing <sign@example.com>');
+await shot(owner, 'screenshot-request-mail-settings');
+await owner.click('#mailSave');
+await owner.waitForSelector('#mailDialog', { state: 'hidden' });
+
 await owner.setInputFiles('#fileInput', pdfPath);
 await owner.waitForSelector('.page canvas.render');
 await owner.click('#sendBtn');
@@ -91,12 +114,18 @@ const linkFor = async (i) => {
   await owner.locator('#sendLinks .link-row').nth(i).getByText('Copy link').click();
   return owner.evaluate(() => navigator.clipboard.readText());
 };
+await owner.locator('#sendLinks .link-row').nth(0).getByText('Email invite').click();
+await owner.waitForFunction(() => /Emailed to/.test(document.body.textContent), null, { timeout: 30_000 }).catch(async (e) => { console.log('toast:', await owner.textContent('#toast'), mails); throw e; });
 const annaLink = await linkFor(0);
 const benLink = await linkFor(1);
 assert.ok(annaLink.includes('#sign/') && !new URL(annaLink).search, 'secret parts only after #');
 assert.ok(annaLink.endsWith('/~') || annaLink.split('/').pop() === '~', `coded link carries no key: ${annaLink}`);
 assert.ok(!benLink.endsWith('~'), 'plain link carries the key');
 assert.match(await owner.locator('#sendLinks .link-row').nth(0).textContent(), new RegExp(`Code ${annaCode}`));
+assert.equal(mails.length, 1, 'one invite emailed');
+assert.equal(mails[0].to, 'anna@example.com');
+assert.ok(mails[0].text.includes(annaLink) && annaLink.endsWith('/~') && !mails[0].text.includes(annaCode), 'the email has the keyless link and no code');
+mailServer.close();
 await owner.click('#sendClose');
 
 // ------------------------------------------------- Ben opens early: not his turn
@@ -191,4 +220,4 @@ print(st.intact, st.valid, st.coverage.name)
 assert.equal(seal, 'True True ENTIRE_FILE', 'sealed, unchanged since sealing');
 
 await browser.close();
-console.log('e2e ok: prepared, sent, access code, signed in order on two devices, certificate, seal, audit trail and Verify.');
+console.log('e2e ok: prepared, sent, access code, email invite, signed in order on two devices, certificate, seal, audit trail and Verify.');

@@ -264,6 +264,7 @@
           </div>
           <div class="row3">
             <button type="button" class="btn" id="spaceRequests">Sent for signature</button>
+            <button type="button" class="btn" id="spaceMail">Email invites</button>
             <button type="button" class="btn ghost" id="spaceSupport">Support the free service</button>
           </div>
           <div id="spaceMsg" class="result" hidden></div>
@@ -316,6 +317,29 @@
     </dialog>
 
     <!-- The free community canister: balance and donations -->
+    <dialog id="mailDialog" class="dialog">
+      <form class="dialog-body" id="mailForm" method="dialog">
+        <h2>Email invites</h2>
+        <p class="small">Your space can email each signer their link through an email service you choose, because the Internet Computer can't send email itself. Only links protected with an access code are emailed: the email holds no key and no code, so the email service can't open your documents. You still give each signer their code another way.</p>
+        <label class="field-label">Service
+          <select class="input" id="mailKind">
+            <option value="resend">Resend (resend.com)</option>
+            <option value="webhook">My own webhook</option>
+          </select>
+        </label>
+        <label class="field-label">Address <input class="input" id="mailUrl" type="url" required placeholder="https://api.resend.com/emails" /></label>
+        <label class="field-label">API key <input class="input" id="mailKey" type="password" autocomplete="off" placeholder="Use a send-only key" /></label>
+        <label class="field-label">From <input class="input" id="mailFrom" required placeholder="Signing &lt;sign@yourdomain.com&gt;" /></label>
+        <p class="small muted">The key is kept inside your canister and no call returns it. It is still visible to the canister's controllers, so use a key that can only send email.</p>
+        <div id="mailMsg" class="result" hidden></div>
+        <div class="dialog-actions">
+          <button type="button" class="btn ghost" id="mailOff">Turn off</button>
+          <button type="button" class="btn" id="mailClose">Close</button>
+          <button type="submit" class="btn primary" id="mailSave">Save</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="supportDialog" class="dialog">
       <div class="dialog-body">
         <h2>Keep the free service running</h2>

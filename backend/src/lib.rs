@@ -9,6 +9,7 @@
 //!   space belongs to whom.
 //!
 //! Reads are query calls (free). Updates never await, except `registerSpace`.
+mod mail;
 mod requests;
 mod store;
 mod types;
@@ -388,6 +389,8 @@ fn inspect() {
         // Opening a link works before signing in; signing and declining need an ID.
         "recordOpen" | "unlockKey" => size <= 512,
         "signRequest" | "declineRequest" => !anon && size <= 256,
+        "setMailer" => !anon && size <= 2_048,
+        "sendInvite" => !anon && size <= 6_000,
         _ => false, // queries are not accepted as update calls
     };
     if ok {

@@ -62,7 +62,7 @@ fn save(r: &Request) {
     REQUESTS.with(|m| m.borrow_mut().insert(r.id, r.clone()));
 }
 
-fn log(r: &mut Request, at: u64, kind: EventKind, slot: Option<u32>, by: Option<Principal>, hash: Option<Vec<u8>>) {
+pub(crate) fn log_event(r: &mut Request, at: u64, kind: EventKind, slot: Option<u32>, by: Option<Principal>, hash: Option<Vec<u8>>) {
     let key: [u8; 16] = join(&[&r.id.to_be_bytes(), &r.events.to_be_bytes()]);
     EVENTS.with(|m| m.borrow_mut().insert(key, EventRec { at, kind, slot, by, hash, version: r.version }));
     r.events += 1;
@@ -325,10 +325,11 @@ fn create_request(req: NewRequest) -> Res<Nat, RequestError> {
                     staged: None,
                     code: s.code.map(|c| (c.verifier, c.wrapped_key)),
                     wrong_codes: None,
+                    invites: None,
                 })
                 .collect(),
         };
-        log(&mut r, t, EventKind::Created, None, Some(caller), Some(req.original_hash));
+        log_event(&mut r, t, EventKind::Created, None, Some(caller), Some(req.original_hash));
         META.with(|m| m.borrow_mut().insert(id, req.meta));
         BY_OWNER.with(|m| m.borrow_mut().insert(owner_key(&caller, id), ()));
         save(&r);
@@ -423,7 +424,7 @@ fn send_request(id: Nat) -> Res<RequestView, RequestError> {
         }
         r.status = ReqStatus::Open;
         let h = r.original_hash.clone();
-        log(&mut r, t, EventKind::Sent, None, Some(caller), Some(h));
+        log_event(&mut r, t, EventKind::Sent, None, Some(caller), Some(h));
         save(&r);
         Ok(view(&r, None, t))
     })();
@@ -445,7 +446,7 @@ fn revoke_request(id: Nat) -> Res<(), RequestError> {
         delete_chunks(r.id, r.gen);
         r.chunk_count = 0;
         drop_staged(&mut r);
-        log(&mut r, now(), EventKind::Revoked, None, Some(caller), None);
+        log_event(&mut r, now(), EventKind::Revoked, None, Some(caller), None);
         save(&r);
         Ok(())
     })();
@@ -485,7 +486,7 @@ fn replace_link(id: Nat, slot: Nat, secret_hash: Vec<u8>, code: Option<CodeLock>
         s.code = code.map(|c| (c.verifier, c.wrapped_key));
         s.wrong_codes = None;
         LINK_BUDGET.with(|b| b.borrow_mut().remove(&(r.id, i as u32)));
-        log(&mut r, now(), EventKind::LinkReplaced, Some(i as u32), Some(caller), None);
+        log_event(&mut r, now(), EventKind::LinkReplaced, Some(i as u32), Some(caller), None);
         save(&r);
         Ok(())
     })();
@@ -508,7 +509,7 @@ fn extend_request(id: Nat, expires_at: candid::Int) -> Res<(), RequestError> {
             return Err(RequestError::Invalid(format!("links can work for at most {} days", max_ttl / DAY_NS)));
         }
         r.expires_at = e;
-        log(&mut r, t, EventKind::Extended, None, Some(caller), None);
+        log_event(&mut r, t, EventKind::Extended, None, Some(caller), None);
         save(&r);
         Ok(())
     })();
@@ -533,7 +534,7 @@ fn delete_document(id: Nat) -> Res<(), RequestError> {
         delete_chunks(r.id, r.gen);
         r.chunk_count = 0;
         drop_staged(&mut r);
-        log(&mut r, t, EventKind::DocumentDeleted, None, Some(caller), None);
+        log_event(&mut r, t, EventKind::DocumentDeleted, None, Some(caller), None);
         save(&r);
         Ok(())
     })();
@@ -651,7 +652,7 @@ fn unlock_key(id: Nat, link: LinkAuth, verifier: Vec<u8>) -> Res<ByteBuf, Reques
         }
         if verifier != expected {
             s.wrong_codes = Some(wrong + 1);
-            log(&mut r, t, EventKind::WrongCode, Some(i as u32), by, None);
+            log_event(&mut r, t, EventKind::WrongCode, Some(i as u32), by, None);
             save(&r);
             return Err(RequestError::WrongCode { attempts_left: nat((CODE_TRIES - wrong - 1) as u64) });
         }
@@ -660,7 +661,7 @@ fn unlock_key(id: Nat, link: LinkAuth, verifier: Vec<u8>) -> Res<ByteBuf, Reques
             save(&r);
             return Err(RequestError::WrongSigner);
         }
-        log(&mut r, t, EventKind::Unlocked, Some(i as u32), by, None);
+        log_event(&mut r, t, EventKind::Unlocked, Some(i as u32), by, None);
         save(&r);
         Ok(ByteBuf::from(wrapped))
     })();
@@ -681,10 +682,10 @@ fn record_open(id: Nat, link: LinkAuth) -> Res<RequestView, RequestError> {
         if !r.slots[i].opened {
             r.slots[i].opened = true;
             r.slots[i].last_view_logged = t;
-            log(&mut r, t, EventKind::Opened, Some(i as u32), by, h);
+            log_event(&mut r, t, EventKind::Opened, Some(i as u32), by, h);
         } else if t - r.slots[i].last_view_logged >= VIEW_GAP_NS {
             r.slots[i].last_view_logged = t;
-            log(&mut r, t, EventKind::Viewed, Some(i as u32), by, h);
+            log_event(&mut r, t, EventKind::Viewed, Some(i as u32), by, h);
         }
         save(&r);
         Ok(view(&r, Some(i), t))
@@ -746,12 +747,12 @@ fn sign_request(id: Nat, link: LinkAuth, base_version: Nat, signed_hash: Vec<u8>
         r.version += 1;
         r.current_hash = signed_hash.clone();
         r.slots[i].state = SlotState::Signed { at: t, by: caller, hash: signed_hash.clone() };
-        log(&mut r, t, EventKind::Signed, Some(i as u32), Some(caller), Some(signed_hash.clone()));
+        log_event(&mut r, t, EventKind::Signed, Some(i as u32), Some(caller), Some(signed_hash.clone()));
         // Others who uploaded against the old version must redo it.
         drop_staged(&mut r);
         if r.slots.iter().all(is_signed) {
             r.status = ReqStatus::Completed;
-            log(&mut r, t, EventKind::Completed, None, None, Some(signed_hash.clone()));
+            log_event(&mut r, t, EventKind::Completed, None, None, Some(signed_hash.clone()));
         }
         save(&r);
         Ok(append_attestation(caller, signed_hash, Some(before), t))
@@ -777,7 +778,7 @@ fn decline_request(id: Nat, link: LinkAuth) -> Res<(), RequestError> {
         r.slots[i].state = SlotState::Declined { at: t };
         r.status = ReqStatus::Declined;
         drop_staged(&mut r);
-        log(&mut r, t, EventKind::Declined, Some(i as u32), Some(caller), None);
+        log_event(&mut r, t, EventKind::Declined, Some(i as u32), Some(caller), None);
         save(&r);
         Ok(())
     })();

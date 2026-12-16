@@ -42,6 +42,7 @@ type EventKind = variant {
   created;
   revoked;
   opened;
+  invited;
   sent;
   completed;
   linkReplaced;
@@ -68,8 +69,18 @@ type Info = record {
   signers : nat;
   hasSignature : bool;
 };
+type Invite = record { to : text; subject : text; "text" : text };
 // What a signing link proves: "I hold the secret for signer slot N".
 type LinkAuth = record { slot : nat; secret : blob };
+// An outside email service the canister calls to send invites.
+type MailerConfig = record {
+  url : text;
+  from : text;
+  kind : MailerKind;
+  apiKey : text;
+};
+type MailerInfo = record { url : text; from : text; kind : MailerKind };
+type MailerKind = variant { resend; webhook };
 type NewImage = record { data : blob; mime : text };
 type NewRequest = record {
   expiresAt : int;
@@ -113,6 +124,7 @@ type RequestError = variant {
   notOwner;
   notYourTurn;
   signInRequired;
+  mailFailed : text;
 };
 type RequestSummary = record {
   id : nat;
@@ -222,6 +234,8 @@ service : {
   listBySigner : (principal, nat, nat) -> (vec Attestation) query;
   // The caller's requests, newest first.
   listRequests : (nat, nat) -> (vec RequestSummary) query;
+  // Whether email invites are set up here (the key is never returned).
+  mailer : () -> (opt MailerInfo) query;
   mySpace : () -> (opt principal) query;
   // The request as the sender (link = null) or a signer sees it. Free (query).
   openRequest : (nat, opt LinkAuth) -> (Res_6) query;
@@ -241,10 +255,13 @@ service : {
   // Stops a request: links stop working and the encrypted document is deleted.
   // The audit trail stays.
   revokeRequest : (nat) -> (Res_4);
+  // Emails a signer their (keyless) link. Only the request's sender can do this.
+  sendInvite : (nat, nat, Invite) -> (Res_4);
   // Opens a draft whose document is fully uploaded. Links work from now on.
   sendRequest : (nat) -> (Res_6);
   // Save, replace (?image) or delete (null) the owner's signature or initials.
   setImage : (ImageKind, opt NewImage) -> (Res_8);
+  setMailer : (opt MailerConfig) -> (Res_4);
   // Signs: the uploaded version becomes the current document, and the caller's
   // signature is recorded with the fingerprint of what they signed.
   signRequest : (nat, LinkAuth, nat, blob) -> (Res_9);
