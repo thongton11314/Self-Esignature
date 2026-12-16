@@ -26,6 +26,7 @@ jobs:
       # icp-cli asks the GitHub API for the network launcher release. Shared
       # runners hit the anonymous rate limit, so it authenticates with this.
       ICP_CLI_GITHUB_TOKEN: ${{ github.token }}
+      DO_NOT_TRACK: 1
     steps:
       - uses: actions/checkout@v4
 
@@ -52,6 +53,14 @@ jobs:
           npm ci
           npm i -g @icp-sdk/icp-cli @icp-sdk/ic-wasm
           icp --version
+
+      # A fresh icp-cli uses the anonymous identity, which can't control the
+      # canister it deploys (setMailer needs a controller). Use a throwaway one.
+      - name: Create a throwaway icp identity for this run
+        run: |
+          icp identity new ci --storage plaintext -q > /dev/null
+          icp identity default ci
+          icp identity principal
 
       - name: Start a local ICP network
         run: |
