@@ -66,8 +66,15 @@ icp network start -d          # local Internet Computer on :8000
 icp deploy                    # builds and installs `signatures` and `app`
 npm run icp:test              # 10 end-to-end checks against the canister
 npm run icp:space-test        # 7 checks for a user's own space
+npm run build:space && npm run icp:requests-test   # 22 checks for send for signature
 npm run dev                   # http://localhost:5173 now shows Sign in / Verify
 ```
+
+The same three test scripts run in GitHub Actions on every pull request and
+push to `main` (`.github/workflows/icp-tests.yml`, the "ICP tests" check). The
+job gives icp-cli the workflow's GitHub token (`ICP_CLI_GITHUB_TOKEN`) so the
+network launcher download isn't rate-limited, and deploys as a throwaway
+identity, because the anonymous one can't act as the canister's controller.
 
 `icp deploy` prints the ICP-hosted copy at `http://app.local.localhost:8000/`.
 `npm run dev` finds the local canister by itself (it asks `icp` for the ID and
