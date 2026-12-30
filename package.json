@@ -28,7 +28,7 @@
   "dependencies": {
     "@fontsource/caveat": "^5.3.1",
     "@fontsource/dancing-script": "^5.3.1",
-    "@fontsource/great-vibes": "^5.3.1",
+    "@fontsource/great-vibes": "^6.0.2",
     "@fontsource/homemade-apple": "^5.3.1",
     "@icp-sdk/auth": "^11.3.0",
     "@icp-sdk/core": "^6.1.4",
